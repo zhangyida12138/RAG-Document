@@ -1,0 +1,21 @@
+{
+  "name": "@ragdoc/server",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@ragdoc/contracts": "*",
+    "pg": "^8.13.1"
+  },
+  "devDependencies": {
+    "@types/pg": "^8.11.10"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "dev": "node --watch src/index.ts",
+    "start": "node src/index.ts",
+    "test": "node --test test",
+    "migrate": "node src/scripts/migrate.ts",
+    "smoke": "node test/smoke.ts"
+  }
+}

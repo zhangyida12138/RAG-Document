@@ -1,0 +1,165 @@
+/**
+ * 组装：config + stores + 限流器 + 路由 → http.Server。
+ *
+ * createApp 不自己 listen，测试与 index.ts 各自负责监听（127.0.0.1:0 / config.port）。
+ */
+
+import { createServer } from 'node:http';
+import type { IncomingMessage, Server, ServerResponse } from 'node:http';
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, ERROR_CODES } from '@ragdoc/contracts';
+import type { AppConfig } from './config.ts';
+import { loadConfig } from './config.ts';
+import { parseCookieHeader } from './http/cookies.ts';
+import type { RequestContext } from './http/context.ts';
+import { HttpError, errors } from './http/errors.ts';
+import { sendError, sendJson } from './http/json.ts';
+import { createRouter } from './http/router.ts';
+import type { Route } from './http/router.ts';
+import {
+  handleCsrfToken,
+  handleGetSession,
+  handleLogin,
+  handleLogout,
+  handleRegister,
+} from './routes/auth.ts';
+import { handleListNotes } from './routes/notes.ts';
+import { safeEqual, verifyCsrfToken } from './security/csrf.ts';
+import { FixedWindowRateLimiter } from './security/rate-limit.ts';
+import { createStores } from './store/index.ts';
+import type { Stores } from './store/types.ts';
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+export type CreateAppOptions = {
+  config?: AppConfig;
+  stores?: Stores;
+  limiter?: FixedWindowRateLimiter;
+};
+
+export type CreatedApp = {
+  server: Server;
+  config: AppConfig;
+  stores: Stores;
+  close: () => Promise<void>;
+};
+
+const ROUTES: readonly Route[] = [
+  { method: 'GET', pathname: '/api/health', handler: handleHealth },
+  { method: 'GET', pathname: '/api/auth/csrf', handler: handleCsrfToken },
+  { method: 'POST', pathname: '/api/auth/register', handler: handleRegister },
+  { method: 'POST', pathname: '/api/auth/login', handler: handleLogin },
+  { method: 'POST', pathname: '/api/auth/logout', handler: handleLogout },
+  { method: 'GET', pathname: '/api/auth/session', handler: handleGetSession },
+  { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
+];
+
+function handleHealth(ctx: RequestContext): void {
+  sendJson(ctx.res, 200, { status: 'ok' });
+}
+
+function parseClientIp(req: IncomingMessage, config: AppConfig): string {
+  if (config.trustProxy) {
+    const forwarded = req.headers['x-forwarded-for'];
+    const raw = Array.isArray(forwarded) ? forwarded[0] : forwarded;
+    if (typeof raw === 'string' && raw.length > 0) {
+      const first = raw.split(',')[0]?.trim();
+      if (first !== undefined && first.length > 0) return first;
+    }
+  }
+  return req.socket.remoteAddress ?? 'unknown';
+}
+
+/**
+ * 非安全方法的前置校验：先 Origin（浏览器来源白名单），再 CSRF 双提交。
+ * 无 Origin 的非浏览器客户端仍需通过 CSRF 校验。
+ */
+function guardUnsafeRequest(req: IncomingMessage, cookies: Record<string, string>, config: AppConfig): void {
+  const origin = req.headers.origin;
+  if (typeof origin === 'string' && origin.length > 0 && !config.allowedOrigins.includes(origin)) {
+    throw errors.originNotAllowed(origin);
+  }
+
+  const cookieToken = cookies[CSRF_COOKIE_NAME];
+  const headerRaw = req.headers[CSRF_HEADER_NAME];
+  const headerToken = Array.isArray(headerRaw) ? headerRaw[0] : headerRaw;
+  if (
+    typeof cookieToken !== 'string' ||
+    cookieToken.length === 0 ||
+    typeof headerToken !== 'string' ||
+    headerToken.length === 0
+  ) {
+    throw errors.csrfInvalid();
+  }
+  if (!safeEqual(cookieToken, headerToken)) {
+    throw errors.csrfInvalid();
+  }
+  if (!verifyCsrfToken(cookieToken, config.csrfSecret)) {
+    throw errors.csrfInvalid();
+  }
+}
+
+export function createApp(options: CreateAppOptions = {}): CreatedApp {
+  const config = options.config ?? loadConfig();
+  const stores = options.stores ?? createStores(config);
+  const limiter = options.limiter ?? new FixedWindowRateLimiter();
+  const router = createRouter(ROUTES);
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    try {
+      const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+      const method = (req.method ?? 'GET').toUpperCase();
+      const cookies = parseCookieHeader(req.headers.cookie);
+      if (!SAFE_METHODS.has(method)) {
+        guardUnsafeRequest(req, cookies, config);
+      }
+      const match = router.match(method, url.pathname);
+      if (match.kind === 'not-found') {
+        throw errors.notFound(url.pathname);
+      }
+      if (match.kind === 'method-not-allowed') {
+        throw errors.methodNotAllowed(match.allowedMethods);
+      }
+      const ctx: RequestContext = {
+        req,
+        res,
+        url,
+        method,
+        cookies,
+        clientIp: parseClientIp(req, config),
+        now: config.now(),
+        config,
+        stores,
+        limiter,
+      };
+      await match.handler(ctx);
+    } catch (error) {
+      if (error instanceof HttpError) {
+        sendError(res, error);
+        return;
+      }
+      console.error('[server] 未处理异常', error);
+      sendError(res, new HttpError(500, ERROR_CODES.internal, '服务器内部错误'));
+    }
+  }
+
+  const server = createServer((req, res) => {
+    void handle(req, res);
+  });
+
+  async function close(): Promise<void> {
+    const closed = new Promise<void>((resolve, reject) => {
+      server.close((error) => {
+        if (error === undefined || error === null) {
+          resolve();
+          return;
+        }
+        reject(error);
+      });
+    });
+    server.closeAllConnections();
+    await closed;
+    await stores.close();
+  }
+
+  return { server, config, stores, close };
+}

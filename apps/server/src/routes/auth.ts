@@ -1,0 +1,267 @@
+/**
+ * 认证路由：CSRF 下发、注册、登录、登出、当前会话。
+ * 端点与错误码见 docs/auth-design.md §3，校验一律复用 @ragdoc/contracts。
+ */
+
+import {
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER_NAME,
+  DISPLAY_NAME_MAX_LENGTH,
+  ERROR_CODES,
+  SESSION_COOKIE_NAME,
+  normalizeEmail,
+  validateLogin,
+  validateRegister,
+} from '@ragdoc/contracts';
+import type { AuthResponse, CsrfResponse, PublicUser } from '@ragdoc/contracts';
+import type { AppConfig } from '../config.ts';
+import type { RequestContext } from '../http/context.ts';
+import type { CookieOptions } from '../http/cookies.ts';
+import { serializeCookie, serializeExpiredCookie } from '../http/cookies.ts';
+import { HttpError, errors } from '../http/errors.ts';
+import { readJsonBody, sendJson } from '../http/json.ts';
+import { issueCsrfToken } from '../security/csrf.ts';
+import { hashPassword, verifyPassword } from '../security/password.ts';
+import { digestSessionToken, generateSessionToken } from '../security/session-token.ts';
+import { EmailTakenError } from '../store/types.ts';
+import type { SessionRecord, UserRecord } from '../store/types.ts';
+
+/** last_used_at 的写库节流窗口：超过 60 秒才更新，避免每请求写库。 */
+const LAST_USED_REFRESH_MS = 60_000;
+
+export type SessionResponse = {
+  user: PublicUser;
+  session: {
+    id: string;
+    createdAt: string;
+    lastUsedAt: string;
+    expiresAt: string;
+  };
+};
+
+export function toPublicUser(user: UserRecord): PublicUser {
+  return {
+    id: user.id,
+    email: user.email,
+    displayName: user.displayName,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+function sessionCookieOptions(config: AppConfig): CookieOptions {
+  return {
+    path: '/',
+    httpOnly: true,
+    secure: config.cookieSecure,
+    sameSite: 'Lax',
+    maxAgeSeconds: Math.floor(config.sessionTtlMs / 1000),
+  };
+}
+
+function csrfCookieOptions(config: AppConfig): CookieOptions {
+  return {
+    path: '/',
+    // 前端需要读取后回填 X-CSRF-Token，因此非 HttpOnly。
+    httpOnly: false,
+    secure: config.cookieSecure,
+    sameSite: 'Lax',
+  };
+}
+
+/** 停用账号的会话无效；仅在快照足够旧时更新 last_used_at。 */
+export async function requireSession(ctx: RequestContext): Promise<{ user: UserRecord; session: SessionRecord }> {
+  const token = ctx.cookies[SESSION_COOKIE_NAME];
+  if (typeof token !== 'string' || token.length === 0) {
+    throw errors.unauthenticated();
+  }
+  const digest = digestSessionToken(token, ctx.config.sessionSecret);
+  const session = await ctx.stores.sessions.findByTokenDigest(digest);
+  if (session === undefined || session.revokedAt !== null || session.expiresAt.getTime() <= ctx.now) {
+    throw errors.unauthenticated();
+  }
+  const user = await ctx.stores.users.findById(session.userId);
+  if (user === undefined || user.status !== 'active') {
+    throw errors.unauthenticated();
+  }
+  if (ctx.now - session.lastUsedAt.getTime() > LAST_USED_REFRESH_MS) {
+    const touchedAt = new Date(ctx.now);
+    await ctx.stores.sessions.touchLastUsed(session.id, touchedAt);
+    return { user, session: { ...session, lastUsedAt: touchedAt } };
+  }
+  return { user, session };
+}
+
+/** GET /api/auth/csrf：下发签名 CSRF token（同时写入 rag_csrf Cookie）。 */
+export function handleCsrfToken(ctx: RequestContext): void {
+  const csrfToken = issueCsrfToken(ctx.config.csrfSecret);
+  const body: CsrfResponse = { csrfToken };
+  sendJson(ctx.res, 200, body, {
+    'set-cookie': [serializeCookie(CSRF_COOKIE_NAME, csrfToken, csrfCookieOptions(ctx.config))],
+  });
+}
+
+/** 建立会话：原始令牌只进 Cookie，库里只落 HMAC 摘要。 */
+async function createSession(ctx: RequestContext, user: UserRecord): Promise<{ token: string }> {
+  const token = generateSessionToken();
+  await ctx.stores.sessions.create({
+    userId: user.id,
+    tokenDigest: digestSessionToken(token, ctx.config.sessionSecret),
+    userAgent: readUserAgent(ctx),
+    deviceLabel: readDeviceLabel(ctx),
+    createdAt: new Date(ctx.now),
+    expiresAt: new Date(ctx.now + ctx.config.sessionTtlMs),
+  });
+  return { token };
+}
+
+function readUserAgent(ctx: RequestContext): string | null {
+  const raw = ctx.req.headers['user-agent'];
+  if (typeof raw !== 'string' || raw.trim().length === 0) return null;
+  return raw.slice(0, 512);
+}
+
+/** 昵称缺省取邮箱本地部分，避免把完整邮箱暴露在界面与协作光标上。 */
+function defaultDisplayName(email: string): string {
+  const localPart = email.split('@')[0] ?? email;
+  return localPart.slice(0, DISPLAY_NAME_MAX_LENGTH);
+}
+
+/** 设备标签按 User-Agent 粗分类，供后续会话列表与「撤销指定设备」使用。 */
+function readDeviceLabel(ctx: RequestContext): string | null {
+  const raw = ctx.req.headers['user-agent'];
+  if (typeof raw !== 'string' || raw.trim().length === 0) return null;
+  if (/Edg\//.test(raw)) return 'Edge';
+  if (/OPR\//.test(raw)) return 'Opera';
+  if (/Firefox\//.test(raw)) return 'Firefox';
+  if (/Chrome\//.test(raw)) return 'Chrome';
+  if (/Safari\//.test(raw)) return 'Safari';
+  if (/curl\//i.test(raw)) return 'curl';
+  return '未识别客户端';
+}
+
+function setSessionCookie(ctx: RequestContext, token: string): string[] {
+  return [serializeCookie(SESSION_COOKIE_NAME, token, sessionCookieOptions(ctx.config))];
+}
+
+function peekEmail(payload: unknown): string | undefined {
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return undefined;
+  const value = (payload as Record<string, unknown>)['email'];
+  return typeof value === 'string' ? normalizeEmail(value) : undefined;
+}
+
+let dummyHashPromise: Promise<string> | undefined;
+
+/** 邮箱不存在时也跑一次 scrypt，避免用响应时间探测账号是否存在。 */
+function getDummyHash(): Promise<string> {
+  dummyHashPromise ??= hashPassword('timing-equalizer-placeholder');
+  return dummyHashPromise;
+}
+
+/** POST /api/auth/register */
+export async function handleRegister(ctx: RequestContext): Promise<void> {
+  const registerLimit = ctx.limiter.consume(
+    `register:ip:${ctx.clientIp}`,
+    ctx.config.rateLimit.registerIp,
+    ctx.now,
+  );
+  if (!registerLimit.allowed) {
+    throw errors.rateLimited(registerLimit.retryAfterSeconds);
+  }
+
+  const payload = await readJsonBody(ctx.req, ctx.config.bodyLimitBytes);
+  const validation = validateRegister(payload);
+  if (!validation.ok) {
+    throw errors.validation('注册信息校验未通过', validation.errors);
+  }
+
+  const { email, password } = validation.value;
+  const displayName = validation.value.displayName ?? defaultDisplayName(email);
+  const passwordHash = await hashPassword(password);
+
+  let user: UserRecord;
+  try {
+    user = await ctx.stores.users.create({ email, passwordHash, displayName });
+  } catch (error) {
+    if (error instanceof EmailTakenError) {
+      throw new HttpError(409, ERROR_CODES.emailTaken, '该邮箱已被注册');
+    }
+    throw error;
+  }
+
+  const { token } = await createSession(ctx, user);
+  const body: AuthResponse = { user: toPublicUser(user) };
+  sendJson(ctx.res, 201, body, { 'set-cookie': setSessionCookie(ctx, token) });
+}
+
+/** POST /api/auth/login */
+export async function handleLogin(ctx: RequestContext): Promise<void> {
+  // 限流必须在 scrypt 之前：先按 IP，再按账号。
+  const ipLimit = ctx.limiter.consume(`login:ip:${ctx.clientIp}`, ctx.config.rateLimit.loginIp, ctx.now);
+  if (!ipLimit.allowed) {
+    throw errors.rateLimited(ipLimit.retryAfterSeconds);
+  }
+
+  const payload = await readJsonBody(ctx.req, ctx.config.bodyLimitBytes);
+  const accountKey = peekEmail(payload);
+  if (accountKey !== undefined && accountKey.length > 0) {
+    const accountLimit = ctx.limiter.consume(
+      `login:account:${accountKey}`,
+      ctx.config.rateLimit.loginAccount,
+      ctx.now,
+    );
+    if (!accountLimit.allowed) {
+      throw errors.rateLimited(accountLimit.retryAfterSeconds);
+    }
+  }
+
+  const validation = validateLogin(payload);
+  if (!validation.ok) {
+    throw errors.validation('登录信息校验未通过', validation.errors);
+  }
+
+  const user = await ctx.stores.users.findByEmail(validation.value.email);
+  if (user === undefined) {
+    await verifyPassword(validation.value.password, await getDummyHash());
+    throw errors.invalidCredentials();
+  }
+  const passwordOk = await verifyPassword(validation.value.password, user.passwordHash);
+  if (!passwordOk) {
+    throw errors.invalidCredentials();
+  }
+  if (user.status !== 'active') {
+    throw errors.accountDisabled();
+  }
+
+  const { token } = await createSession(ctx, user);
+  const body: AuthResponse = { user: toPublicUser(user) };
+  sendJson(ctx.res, 200, body, { 'set-cookie': setSessionCookie(ctx, token) });
+}
+
+/** POST /api/auth/logout：撤销当前会话并清除 Cookie。 */
+export async function handleLogout(ctx: RequestContext): Promise<void> {
+  const { session } = await requireSession(ctx);
+  await ctx.stores.sessions.revoke(session.id, new Date(ctx.now));
+  sendJson(ctx.res, 200, { ok: true }, {
+    'set-cookie': [
+      serializeExpiredCookie(SESSION_COOKIE_NAME, sessionCookieOptions(ctx.config)),
+      serializeExpiredCookie(CSRF_COOKIE_NAME, csrfCookieOptions(ctx.config)),
+    ],
+  });
+}
+
+/** GET /api/auth/session */
+export async function handleGetSession(ctx: RequestContext): Promise<void> {
+  const { user, session } = await requireSession(ctx);
+  const body: SessionResponse = {
+    user: toPublicUser(user),
+    session: {
+      id: session.id,
+      createdAt: session.createdAt.toISOString(),
+      lastUsedAt: session.lastUsedAt.toISOString(),
+      expiresAt: session.expiresAt.toISOString(),
+    },
+  };
+  sendJson(ctx.res, 200, body);
+}
+
+export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, SESSION_COOKIE_NAME };

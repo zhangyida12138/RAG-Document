@@ -1,0 +1,162 @@
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@ragdoc/contracts';
+import type { ApiErrorBody, CsrfResponse, ErrorCode, FieldError } from '@ragdoc/contracts';
+
+/** 后端没响应（断网、后端未启动、代理未起）时使用的本地错误码，不来自契约。 */
+export const NETWORK_ERROR_CODE = 'NETWORK_ERROR' as const;
+
+export type ApiErrorCode = ErrorCode | typeof NETWORK_ERROR_CODE;
+
+export type ApiErrorInit = {
+  code: ApiErrorCode;
+  message: string;
+  status: number;
+  details?: readonly FieldError[];
+  retryAfterSeconds?: number | null;
+};
+
+/** 把 "HTTP 失败 + 契约错误体" 归一成一个可判定的错误对象，页面只按 code 分支。 */
+export class ApiError extends Error {
+  readonly code: ApiErrorCode;
+  readonly status: number;
+  readonly details: readonly FieldError[];
+  readonly retryAfterSeconds: number | null;
+
+  constructor(init: ApiErrorInit) {
+    super(init.message);
+    this.name = 'ApiError';
+    this.code = init.code;
+    this.status = init.status;
+    this.details = init.details ?? [];
+    this.retryAfterSeconds = init.retryAfterSeconds ?? null;
+  }
+}
+
+function readCookie(name: string): string | null {
+  const prefix = `${name}=`;
+  for (const chunk of document.cookie.split(';')) {
+    const item = chunk.trim();
+    if (item.startsWith(prefix)) {
+      const value = item.slice(prefix.length);
+      return value.length > 0 ? decodeURIComponent(value) : null;
+    }
+  }
+  return null;
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return null;
+  }
+}
+
+function isApiErrorBody(value: unknown): value is ApiErrorBody {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as { error?: unknown };
+  if (typeof candidate.error !== 'object' || candidate.error === null) return false;
+  const inner = candidate.error as { code?: unknown };
+  return typeof inner.code === 'string';
+}
+
+function parseRetryAfter(response: Response): number | null {
+  const header = response.headers.get('retry-after');
+  if (header === null) return null;
+  const seconds = Number.parseInt(header, 10);
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
+}
+
+function toApiError(response: Response, payload: unknown): ApiError {
+  const retryAfterSeconds = parseRetryAfter(response);
+  if (isApiErrorBody(payload)) {
+    return new ApiError({
+      code: payload.error.code,
+      message: payload.error.message,
+      status: response.status,
+      details: payload.error.details ?? [],
+      retryAfterSeconds,
+    });
+  }
+  return new ApiError({
+    code: 'INTERNAL_ERROR',
+    message: `请求失败（HTTP ${response.status}）`,
+    status: response.status,
+    retryAfterSeconds,
+  });
+}
+
+export type RequestOptions = {
+  method?: 'GET' | 'POST' | 'DELETE';
+  body?: unknown;
+  headers?: Record<string, string>;
+};
+
+export async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { method = 'GET', body, headers } = options;
+  const init: RequestInit = {
+    method,
+    // 会话走 HttpOnly Cookie，必须带上凭据
+    credentials: 'include',
+    headers: {
+      accept: 'application/json',
+      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...headers,
+    },
+  };
+  if (body !== undefined) {
+    init.body = JSON.stringify(body);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(path, init);
+  } catch {
+    throw new ApiError({
+      code: NETWORK_ERROR_CODE,
+      message: '无法连接服务端',
+      status: 0,
+    });
+  }
+
+  const text = await response.text();
+  const payload: unknown = text.length > 0 ? parseJson(text) : null;
+
+  if (!response.ok) {
+    throw toApiError(response, payload);
+  }
+  return payload as T;
+}
+
+/** 双提交 CSRF：先读可读的 rag_csrf Cookie，缺失时向服务端申领一次。 */
+async function resolveCsrfToken(forceRefresh: boolean): Promise<string> {
+  if (!forceRefresh) {
+    const existing = readCookie(CSRF_COOKIE_NAME);
+    if (existing !== null) return existing;
+  }
+  const issued = await requestJson<CsrfResponse>('/api/auth/csrf');
+  return issued.csrfToken;
+}
+
+async function postWithCsrf<T>(path: string, body: unknown, forceRefresh: boolean): Promise<T> {
+  const token = await resolveCsrfToken(forceRefresh);
+  return requestJson<T>(path, {
+    method: 'POST',
+    body,
+    headers: { [CSRF_HEADER_NAME]: token },
+  });
+}
+
+/**
+ * 状态变更请求统一入口：令牌可能因过期或换设备失效，命中 CSRF_INVALID 时
+ * 重新申领令牌并重试一次（只重试一次，避免签名错误变成死循环）。
+ */
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  try {
+    return await postWithCsrf<T>(path, body, false);
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'CSRF_INVALID') {
+      return await postWithCsrf<T>(path, body, true);
+    }
+    throw error;
+  }
+}

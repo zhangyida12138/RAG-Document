@@ -1,0 +1,27 @@
+{
+  "name": "rag-document",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspace @ragdoc/server",
+    "dev": "npm run dev --workspace @ragdoc/server",
+    "dev:web": "npm run dev --workspace @ragdoc/web",
+    "build:web": "npm run build --workspace @ragdoc/web",
+    "start": "npm run start --workspace @ragdoc/server",
+    "migrate": "npm run migrate --workspace @ragdoc/server",
+    "smoke": "npm run smoke --workspace @ragdoc/server"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
+  }
+}
