@@ -10,6 +10,21 @@ export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_LENGTH = 200;
 export const DISPLAY_NAME_MAX_LENGTH = 40;
 
+export const NOTE_TITLE_MAX_LENGTH = 200;
+export const NOTE_CONTENT_MAX_LENGTH = 200_000;
+/** 标题留空时的缺省值（编辑器里清空标题也回落到这里）。 */
+export const NOTE_DEFAULT_TITLE = '无标题文档';
+/**
+ * 笔记接口的请求体上限（1 MiB）。
+ * 认证接口仍用 32 KiB；正文上限 200k 字符按 UTF-8 最多约 600 KiB，加上 JSON 转义余量。
+ */
+export const NOTE_BODY_LIMIT_BYTES = 1024 * 1024;
+/**
+ * 文档树最大层级：根文档为第 0 层，最深只允许到第 NOTE_MAX_DEPTH 层。
+ * 前端限制横向缩进、服务端在移动时校验，两端共用同一个常量，避免各写一个数字漂移。
+ */
+export const NOTE_MAX_DEPTH = 8;
+
 export const SESSION_COOKIE_NAME = 'rag_sid';
 export const CSRF_COOKIE_NAME = 'rag_csrf';
 export const CSRF_HEADER_NAME = 'x-csrf-token';
@@ -27,6 +42,9 @@ export const ERROR_CODES = {
   rateLimited: 'RATE_LIMITED',
   payloadTooLarge: 'PAYLOAD_TOO_LARGE',
   notFound: 'NOT_FOUND',
+  noteNotFound: 'NOTE_NOT_FOUND',
+  /** 文档树的移动非法（父级不存在 / 已归档 / 形成环 / 层级过深）。 */
+  noteTreeInvalid: 'NOTE_TREE_INVALID',
   methodNotAllowed: 'METHOD_NOT_ALLOWED',
   internal: 'INTERNAL_ERROR',
 } as const;
@@ -171,4 +189,175 @@ export function validateLogin(payload: unknown): ValidationResult<LoginRequest> 
     return { ok: false, errors };
   }
   return { ok: true, value: { email, password } };
+}
+
+/** 对外的笔记（文档）视图，时间统一为 ISO 字符串。 */
+export type NoteRecord = {
+  id: string;
+  ownerId: string;
+  title: string;
+  content: string;
+  /** 父文档 id；null 表示顶层文档。 */
+  parentId: string | null;
+  /** 同父级内的顺序（密排 0..n-1）。 */
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt: string | null;
+};
+
+/** 列表只给文档树需要的字段，不带正文。 */
+export type NoteSummary = {
+  id: string;
+  title: string;
+  /** 侧栏靠 parentId + sortOrder 还原整棵树。 */
+  parentId: string | null;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** 新建的入参：校验后标题与正文都已补齐缺省值。 */
+export type CreateNoteRequest = {
+  title: string;
+  content: string;
+};
+
+/** 保存的入参：至少带一个字段，缺省字段保持不变。 */
+export type UpdateNoteRequest = {
+  title?: string;
+  content?: string;
+};
+
+const NOTE_FIELD_LABELS: Record<string, string> = { title: '标题', content: '正文' };
+
+/** 字段存在就必须是字符串；缺省或 null 视为未提供，避免静默丢掉类型错误。 */
+function readNoteField(source: Record<string, unknown>, key: string, errors: FieldError[]): string | undefined {
+  const value = source[key];
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'string') {
+    errors.push({ field: key, message: `${NOTE_FIELD_LABELS[key] ?? key}必须是字符串` });
+    return undefined;
+  }
+  return value;
+}
+
+function checkNoteTitle(raw: string | undefined, errors: FieldError[]): string | undefined {
+  if (raw === undefined) return undefined;
+  const trimmed = raw.trim();
+  if (trimmed.length === 0) return NOTE_DEFAULT_TITLE;
+  if (trimmed.length > NOTE_TITLE_MAX_LENGTH) {
+    errors.push({ field: 'title', message: `标题最长 ${NOTE_TITLE_MAX_LENGTH} 个字符` });
+    return undefined;
+  }
+  return trimmed;
+}
+
+function checkNoteContent(raw: string | undefined, errors: FieldError[]): string | undefined {
+  if (raw === undefined) return undefined;
+  if (raw.length > NOTE_CONTENT_MAX_LENGTH) {
+    errors.push({ field: 'content', message: `正文最长 ${NOTE_CONTENT_MAX_LENGTH} 个字符` });
+    return undefined;
+  }
+  return raw;
+}
+
+/** 新建允许空 body：标题回落 "无标题文档"，正文回落空串。 */
+export function validateCreateNote(payload: unknown): ValidationResult<CreateNoteRequest> {
+  const body = payload === undefined ? {} : readObject(payload);
+  if (body === undefined) {
+    return { ok: false, errors: [{ field: 'body', message: '请求体必须是 JSON 对象' }] };
+  }
+  const errors: FieldError[] = [];
+  const title = checkNoteTitle(readNoteField(body, 'title', errors), errors) ?? NOTE_DEFAULT_TITLE;
+  const content = checkNoteContent(readNoteField(body, 'content', errors), errors) ?? '';
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  return { ok: true, value: { title, content } };
+}
+
+/** 保存至少要带 title 或 content，空 body 视为 VALIDATION_ERROR。 */
+export function validateUpdateNote(payload: unknown): ValidationResult<UpdateNoteRequest> {
+  if (payload === undefined) {
+    return { ok: false, errors: [{ field: 'body', message: '请求体不能为空，至少要包含 title 或 content' }] };
+  }
+  const body = readObject(payload);
+  if (body === undefined) {
+    return { ok: false, errors: [{ field: 'body', message: '请求体必须是 JSON 对象' }] };
+  }
+  const errors: FieldError[] = [];
+  const title = checkNoteTitle(readNoteField(body, 'title', errors), errors);
+  const content = checkNoteContent(readNoteField(body, 'content', errors), errors);
+  if (errors.length > 0) {
+    return { ok: false, errors };
+  }
+  if (title === undefined && content === undefined) {
+    return { ok: false, errors: [{ field: 'body', message: '请求体不能为空，至少要包含 title 或 content' }] };
+  }
+  const value: UpdateNoteRequest = {};
+  if (title !== undefined) value.title = title;
+  if (content !== undefined) value.content = content;
+  return { ok: true, value };
+}
+
+/** 移动请求的 index 上限：覆盖极端大纲，又不给脏值留空间。 */
+const NOTE_MOVE_INDEX_MAX = 100_000;
+/** parentId 是 uuid 文本（36 位），上限 64 给未来的 id 方案留余量。 */
+const NOTE_PARENT_ID_MAX_LENGTH = 64;
+
+/** 文档树移动入参：拖到哪个父级下的第几位。 */
+export type MoveNoteRequest = {
+  /** 目标父文档 id；null 表示移动到顶层。 */
+  parentId: string | null;
+  /** 目标父级子列表里的插入位置（0 起）；越界由存储适配器 clamp。 */
+  index: number;
+};
+
+/**
+ * 拖拽移动校验：body 必须是 JSON 对象；
+ * parentId 只接受 null（顶层）或非空短字符串；index 只接受 0..100000 的整数。
+ */
+export function validateMoveNote(payload: unknown): ValidationResult<MoveNoteRequest> {
+  const body = readObject(payload);
+  if (body === undefined) {
+    return { ok: false, errors: [{ field: 'body', message: '请求体必须是 JSON 对象' }] };
+  }
+  const errors: FieldError[] = [];
+
+  // parentId 缺省视为未提供：显式 null 才是「移动到顶层」，避免 undefined 被静默当成 null
+  const rawParentId = body['parentId'];
+  let parentId: string | null | undefined;
+  if (rawParentId === null) {
+    parentId = null;
+  } else {
+    const text = readString(body, 'parentId');
+    if (text === undefined) {
+      errors.push({ field: 'parentId', message: 'parentId 必须是 null 或字符串' });
+    } else if (text.length === 0) {
+      errors.push({ field: 'parentId', message: 'parentId 不能为空字符串，移动到顶层请传 null' });
+    } else if (text.length > NOTE_PARENT_ID_MAX_LENGTH) {
+      errors.push({
+        field: 'parentId',
+        message: `parentId 最长 ${NOTE_PARENT_ID_MAX_LENGTH} 个字符`,
+      });
+    } else {
+      parentId = text;
+    }
+  }
+
+  const rawIndex = body['index'];
+  let index: number | undefined;
+  if (typeof rawIndex !== 'number' || !Number.isInteger(rawIndex)) {
+    errors.push({ field: 'index', message: 'index 必须是整数' });
+  } else if (rawIndex < 0 || rawIndex > NOTE_MOVE_INDEX_MAX) {
+    errors.push({ field: 'index', message: `index 必须在 0 到 ${NOTE_MOVE_INDEX_MAX} 之间` });
+  } else {
+    index = rawIndex;
+  }
+
+  if (errors.length > 0 || parentId === undefined || index === undefined) {
+    return { ok: false, errors };
+  }
+  return { ok: true, value: { parentId, index } };
 }

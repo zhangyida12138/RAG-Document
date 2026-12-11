@@ -52,7 +52,7 @@ coverage.xml
 .hypothesis/
 .pytest_cache/
 cover/
-
+.z9ai/
 # Translations
 *.mo
 *.pot
@@ -138,7 +138,8 @@ celerybeat.pid
 *.rdb
 *.aof
 *.pid
-
+tmp/
+temp/
 # RabbitMQ
 mnesia/
 rabbitmq/

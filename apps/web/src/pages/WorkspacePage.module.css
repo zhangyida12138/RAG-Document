@@ -1,0 +1,68 @@
+/*
+ * 工作区骨架：轻量顶部操作区 + 可折叠侧栏 + 居中正文。
+ * 磨砂玻璃只用于顶部栏这类局部表面，正文区保持高对比实色背景。
+ * 选择器重复写两次是为了稳定盖过 Mantine AppShell 自带的 background-color。
+ */
+
+.header.header {
+  border-bottom: 1px solid var(--app-surface-border);
+  background: var(--app-surface);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .header.header {
+    background: var(--app-glass-surface);
+    backdrop-filter: blur(var(--app-glass-blur)) saturate(140%);
+    -webkit-backdrop-filter: blur(var(--app-glass-blur)) saturate(140%);
+  }
+}
+
+@media print, (prefers-reduced-transparency: reduce) {
+  .header.header {
+    background: var(--app-surface);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+.navbar.navbar {
+  background: var(--app-surface);
+}
+
+.headerInner {
+  height: 100%;
+}
+
+.brandMark {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex: 0 0 28px;
+  place-items: center;
+  border-radius: var(--app-radius-md);
+  color: #ffffff;
+  background: linear-gradient(135deg, #34a07c, #0a7054);
+}
+
+.brandName {
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.mainInner {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  background: var(--app-bg);
+}
+
+.drawerTree {
+  height: calc(100dvh - 108px);
+}
+
+@media (max-width: 30em) {
+  .brandName {
+    display: none;
+  }
+}

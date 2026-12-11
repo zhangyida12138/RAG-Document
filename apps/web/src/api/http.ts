@@ -86,7 +86,7 @@ function toApiError(response: Response, payload: unknown): ApiError {
 }
 
 export type RequestOptions = {
-  method?: 'GET' | 'POST' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
 };
@@ -137,10 +137,18 @@ async function resolveCsrfToken(forceRefresh: boolean): Promise<string> {
   return issued.csrfToken;
 }
 
-async function postWithCsrf<T>(path: string, body: unknown, forceRefresh: boolean): Promise<T> {
+/** 需要 CSRF 头的状态变更方法。GET 不在此列，读请求不校验令牌。 */
+export type MutatingMethod = 'POST' | 'PATCH' | 'DELETE';
+
+async function mutateWithCsrf<T>(
+  method: MutatingMethod,
+  path: string,
+  body: unknown,
+  forceRefresh: boolean,
+): Promise<T> {
   const token = await resolveCsrfToken(forceRefresh);
   return requestJson<T>(path, {
-    method: 'POST',
+    method,
     body,
     headers: { [CSRF_HEADER_NAME]: token },
   });
@@ -150,13 +158,22 @@ async function postWithCsrf<T>(path: string, body: unknown, forceRefresh: boolea
  * 状态变更请求统一入口：令牌可能因过期或换设备失效，命中 CSRF_INVALID 时
  * 重新申领令牌并重试一次（只重试一次，避免签名错误变成死循环）。
  */
-export async function postJson<T>(path: string, body: unknown): Promise<T> {
+async function mutateJson<T>(method: MutatingMethod, path: string, body: unknown): Promise<T> {
   try {
-    return await postWithCsrf<T>(path, body, false);
+    return await mutateWithCsrf<T>(method, path, body, false);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'CSRF_INVALID') {
-      return await postWithCsrf<T>(path, body, true);
+      return await mutateWithCsrf<T>(method, path, body, true);
     }
     throw error;
   }
+}
+
+export async function postJson<T>(path: string, body: unknown): Promise<T> {
+  return mutateJson<T>('POST', path, body);
+}
+
+/** PATCH 同样走双提交 CSRF，文档保存复用这条路径，不另起一套请求逻辑。 */
+export async function patchJson<T>(path: string, body: unknown): Promise<T> {
+  return mutateJson<T>('PATCH', path, body);
 }

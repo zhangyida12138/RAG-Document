@@ -22,7 +22,14 @@ import {
   handleLogout,
   handleRegister,
 } from './routes/auth.ts';
-import { handleListNotes } from './routes/notes.ts';
+import {
+  handleCreateNote,
+  handleDeleteNote,
+  handleGetNote,
+  handleListNotes,
+  handleMoveNote,
+  handleUpdateNote,
+} from './routes/notes.ts';
 import { safeEqual, verifyCsrfToken } from './security/csrf.ts';
 import { FixedWindowRateLimiter } from './security/rate-limit.ts';
 import { createStores } from './store/index.ts';
@@ -44,6 +51,7 @@ export type CreatedApp = {
 };
 
 const ROUTES: readonly Route[] = [
+  { method: 'DELETE', pathname: '/api/notes/:id', handler: handleDeleteNote },
   { method: 'GET', pathname: '/api/health', handler: handleHealth },
   { method: 'GET', pathname: '/api/auth/csrf', handler: handleCsrfToken },
   { method: 'POST', pathname: '/api/auth/register', handler: handleRegister },
@@ -51,6 +59,11 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/auth/logout', handler: handleLogout },
   { method: 'GET', pathname: '/api/auth/session', handler: handleGetSession },
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
+  { method: 'POST', pathname: '/api/notes', handler: handleCreateNote },
+  { method: 'GET', pathname: '/api/notes/:id', handler: handleGetNote },
+  { method: 'PATCH', pathname: '/api/notes/:id', handler: handleUpdateNote },
+  // 中段静态段 + 单段参数：移动（同级重排 / 缩进）单独一条路径，避免和保存语义混在一起
+  { method: 'PATCH', pathname: '/api/notes/:id/tree', handler: handleMoveNote },
 ];
 
 function handleHealth(ctx: RequestContext): void {
@@ -125,6 +138,7 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
         url,
         method,
         cookies,
+        params: match.params,
         clientIp: parseClientIp(req, config),
         now: config.now(),
         config,

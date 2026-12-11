@@ -15,6 +15,8 @@ export type RequestContext = {
   url: URL;
   method: string;
   cookies: Record<string, string>;
+  /** 路由占位段解析结果（如 `/api/notes/:id` → `{ id }`）；无占位时为空对象。 */
+  params: Record<string, string>;
   /** 客户端 IP（TRUST_PROXY=true 时取 X-Forwarded-For 首项）。 */
   clientIp: string;
   /** 本次请求的时间戳（epoch ms），来自 config.now()。 */

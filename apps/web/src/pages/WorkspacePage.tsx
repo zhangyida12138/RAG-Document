@@ -1,24 +1,53 @@
 import { useState } from 'react';
-import { Button, Group, Stack, Text, Title } from '@mantine/core';
+
+import { AppShell, Box, Burger, Button, Drawer, Group, Text } from '@mantine/core';
+import { useDisclosure, useMediaQuery } from '@mantine/hooks';
 import { useNavigate } from 'react-router-dom';
 
 import { logout } from '../api/auth.ts';
-import { BrandMarkIcon } from '../components/icons.tsx';
+import { BrandMarkIcon, PlusIcon } from '../components/icons.tsx';
 import { useSession } from '../features/auth/session.tsx';
+import { DocumentTree } from '../features/notes/DocumentTree.tsx';
+import { EditorPane } from '../features/notes/EditorPane.tsx';
+import { SaveStatusIndicator } from '../features/notes/SaveStatusIndicator.tsx';
+import { useDocument } from '../features/notes/useDocument.ts';
+import classes from './WorkspacePage.module.css';
+
+const HEADER_HEIGHT = 56;
+const SIDEBAR_WIDTH = 300;
+/** 与 AppShell navbar 的 breakpoint 对齐：Mantine md = 62em */
+const MOBILE_QUERY = '(max-width: 62em)';
 
 /**
- * 登录后的落点页（占位）。
- * 文档树 / 编辑器 / 协作入口在后续步骤接入，这里只负责证明会话可用并能撤销。
+ * 登录后的工作区：文档树（桌面侧栏 / 移动端抽屉）+ 居中编辑区。
+ *
+ * 会话守卫仍由路由层的 RequireAuth 负责，这里只做布局与文档交互，不碰跳转逻辑。
  */
 export function WorkspacePage() {
-  const { state, signOut } = useSession();
+  const { signOut } = useSession();
   const navigate = useNavigate();
   const [signingOut, setSigningOut] = useState(false);
 
-  const user = state.status === 'authenticated' ? state.user : null;
+  const [navbarCollapsed, navbarHandlers] = useDisclosure(false);
+  const [drawerOpened, drawerHandlers] = useDisclosure(false);
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+
+  const doc = useDocument();
+
+  const sidebarOpen = isMobile ? drawerOpened : !navbarCollapsed;
+
+  function toggleSidebar() {
+    if (isMobile) {
+      drawerHandlers.toggle();
+      return;
+    }
+    navbarHandlers.toggle();
+  }
 
   async function handleSignOut() {
     setSigningOut(true);
+    // 先把未保存的改动落库，再撤销会话，避免退出时丢掉最后一次输入
+    await doc.saveNow();
     try {
       await logout();
     } catch {
@@ -29,46 +58,129 @@ export function WorkspacePage() {
     }
   }
 
-  return (
-    <div className="app-shell">
-      <header className="app-glass app-topbar">
-        <Group justify="space-between" gap="sm" wrap="nowrap">
-          <Group gap={8} wrap="nowrap">
-            <span aria-hidden="true" style={{ display: 'grid', placeItems: 'center', color: '#24986f' }}>
-              <BrandMarkIcon />
-            </span>
-            <Text size="sm" fw={600}>
-              RAG Document
-            </Text>
-          </Group>
-          <Group gap="sm" wrap="nowrap">
-            <Text size="sm" c="var(--app-muted)" visibleFrom="xs">
-              {user === null ? '' : user.email}
-            </Text>
-            <Button
-              variant="subtle"
-              size="compact-sm"
-              loading={signingOut}
-              onClick={() => {
-                void handleSignOut();
-              }}
-            >
-              退出登录
-            </Button>
-          </Group>
-        </Group>
-      </header>
+  const tree = (
+    <DocumentTree
+      notes={doc.notes}
+      activeId={doc.activeId}
+      status={doc.listStatus}
+      errorMessage={doc.listError}
+      creating={doc.creating}
+      onSelect={doc.selectNote}
+      onCreate={doc.createDocument}
+      onRetry={doc.reloadList}
+      onMove={doc.moveDocument}
+      onNavigate={isMobile ? drawerHandlers.close : undefined}
+    />
+  );
 
-      <main className="app-main">
-        <Stack align="center" gap={6} maw={460}>
-          <Title order={2} size="h3">
-            {user === null ? '已登录' : `欢迎回来，${user.displayName}`}
-          </Title>
-          <Text size="sm" c="var(--app-muted)" ta="center">
-            会话已建立。文档树、块编辑器和协作入口将在这里加载。
-          </Text>
-        </Stack>
-      </main>
-    </div>
+  return (
+    <>
+      <AppShell
+        header={{ height: HEADER_HEIGHT }}
+        navbar={{
+          width: SIDEBAR_WIDTH,
+          breakpoint: 'md',
+          collapsed: { mobile: true, desktop: navbarCollapsed },
+        }}
+        padding={0}
+      >
+        <AppShell.Header className={classes.header} withBorder={false}>
+          <Group
+            className={classes.headerInner}
+            px="sm"
+            gap="sm"
+            justify="space-between"
+            wrap="nowrap"
+          >
+            <Group gap={10} wrap="nowrap">
+              <Burger
+                opened={sidebarOpen}
+                onClick={toggleSidebar}
+                size="sm"
+                aria-label={sidebarOpen ? '收起文档侧栏' : '打开文档侧栏'}
+              />
+              <span className={classes.brandMark} aria-hidden="true">
+                <BrandMarkIcon size={16} />
+              </span>
+              <Text size="sm" fw={600} className={classes.brandName}>
+                RAG Document
+              </Text>
+            </Group>
+
+            <Group gap="sm" wrap="nowrap">
+              <Button
+                size="compact-sm"
+                variant="light"
+                leftSection={<PlusIcon size={14} />}
+                loading={doc.creating}
+                onClick={doc.createDocument}
+              >
+                新建
+              </Button>
+
+              <Box visibleFrom="xs">
+                <SaveStatusIndicator
+                  compact
+                  status={doc.saveStatus}
+                  dirty={doc.dirty}
+                  savedAt={doc.savedAt}
+                  errorMessage={doc.saveError}
+                />
+              </Box>
+
+              <Button
+                variant="subtle"
+                size="compact-sm"
+                loading={signingOut}
+                onClick={() => {
+                  void handleSignOut();
+                }}
+              >
+                退出登录
+              </Button>
+            </Group>
+          </Group>
+        </AppShell.Header>
+
+        <AppShell.Navbar className={classes.navbar} p="sm">
+          {isMobile ? null : tree}
+        </AppShell.Navbar>
+
+        <AppShell.Main style={{ height: '100dvh', minHeight: '100dvh', overflow: 'hidden' }}>
+          <div className={classes.mainInner}>
+            <EditorPane
+              activeStatus={doc.activeStatus}
+              draft={doc.draft}
+              activeError={doc.activeError}
+              saveStatus={doc.saveStatus}
+              saveError={doc.saveError}
+              savedAt={doc.savedAt}
+              dirty={doc.dirty}
+              creating={doc.creating}
+              onChange={doc.updateDraft}
+              onSave={doc.saveNow}
+              onCreate={doc.createDocument}
+            />
+            {doc.createError === null ? null : (
+              <Text size="xs" c="var(--mantine-color-red-6)" ta="center" pb="xs" role="alert">
+                {doc.createError}
+              </Text>
+            )}
+          </div>
+        </AppShell.Main>
+      </AppShell>
+
+      <Drawer
+        opened={isMobile && drawerOpened}
+        onClose={drawerHandlers.close}
+        position="left"
+        size={SIDEBAR_WIDTH}
+        title="文档"
+        hiddenFrom="md"
+        padding="sm"
+      >
+        <div className={classes.drawerTree}>{isMobile ? tree : null}</div>
+      </Drawer>
+    </>
   );
 }

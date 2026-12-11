@@ -47,6 +47,12 @@ export async function readJsonBody(req: IncomingMessage, limitBytes: number = BO
   }
 }
 
+/** 204 No Content：用于删除这类没有响应体的成功响应。 */
+export function sendNoContent(res: ServerResponse): void {
+  res.writeHead(204);
+  res.end();
+}
+
 export function sendJson(
   res: ServerResponse,
   status: number,
