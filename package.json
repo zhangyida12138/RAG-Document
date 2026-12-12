@@ -18,10 +18,20 @@
     "build:web": "npm run build --workspace @ragdoc/web",
     "start": "npm run start --workspace @ragdoc/server",
     "migrate": "npm run migrate --workspace @ragdoc/server",
-    "smoke": "npm run smoke --workspace @ragdoc/server"
+    "smoke": "npm run smoke --workspace @ragdoc/server",
+    "db:up": "node scripts/local-env.mjs && docker compose up -d --wait mysql && npm run migrate",
+    "db:stop": "docker compose stop mysql",
+    "local": "npm run db:up && node scripts/local-account.mjs && node scripts/local.mjs",
+    "test:mysql": "node --env-file=.env apps/server/test/mysql.integration.ts",
+    "test:e2e": "node --env-file=.env tests/e2e/local.mjs",
+    "db:backup": "node scripts/backup.mjs",
+    "db:verify": "node scripts/verify-backup.mjs",
+    "test:perf": "node --env-file=.env tests/e2e/performance.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "node": "^24.24.0",
+    "playwright": "^1.66.0",
     "typescript": "^7.0.2"
   }
 }

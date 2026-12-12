@@ -5,7 +5,16 @@
   "type": "module",
   "dependencies": {
     "@ragdoc/contracts": "*",
-    "pg": "^8.13.1"
+    "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-task-item": "^3.35.2",
+    "@tiptap/extension-task-list": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "@tiptap/y-tiptap": "^3.3.2",
+    "@types/ws": "^8.18.2",
+    "mysql2": "^3.26.6",
+    "pg": "^8.13.1",
+    "ws": "^8.23.2",
+    "yjs": "^13.6.33"
   },
   "devDependencies": {
     "@types/pg": "^8.11.10"
@@ -14,7 +23,7 @@
     "typecheck": "tsc -p tsconfig.json",
     "dev": "node --env-file-if-exists=../../.env --watch src/index.ts",
     "start": "node --env-file-if-exists=../../.env src/index.ts",
-    "test": "node --test test",
+    "test": "node --test test/*.test.ts",
     "migrate": "node --env-file-if-exists=../../.env src/scripts/migrate.ts",
     "smoke": "node test/smoke.ts"
   }

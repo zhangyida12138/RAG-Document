@@ -1,0 +1,132 @@
+.formatBar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(92vw, 520px);
+  border: 1px solid var(--app-surface-border);
+  box-shadow: 0 6px 24px #10182820;
+  padding: 5px;
+  background: var(--app-bg);
+  border-radius: var(--app-radius-md);
+}
+.tools {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.tools button {
+  flex-shrink: 0;
+  color: var(--app-muted);
+}
+.tools button[aria-pressed='true'] {
+  color: #0068d9;
+  box-shadow: 0 1px 4px #0001;
+}
+.body a {
+  color: var(--mantine-primary-color-filled);
+  text-decoration: underline;
+}
+.body {
+  flex: 1;
+  min-width: 0;
+}
+.body :global(.tiptap) {
+  outline: none;
+  box-shadow: none;
+  min-height: max(280px, 55dvh);
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+.body p {
+  margin: 0.35em 0;
+}
+.body :global(.tiptap) > p:only-child:has(> br:only-child)::before {
+  content: '输入 /';
+  color: var(--app-muted);
+  pointer-events: none;
+  float: left;
+  height: 0;
+}
+.body pre {
+  background: var(--app-bg);
+  padding: 16px;
+  border-radius: 12px;
+  overflow: auto;
+}
+.body blockquote {
+  border-left: 3px solid var(--mantine-color-brand-4);
+  margin: 1em 0;
+  padding-left: 1em;
+}
+.body ul[data-type='taskList'] {
+  padding: 0;
+}
+.body ul[data-type='taskList'] > li {
+  display: flex;
+  gap: 0.6em;
+}
+.body li label {
+  margin-top: 0.35em;
+}
+.body li > div {
+  flex: 1;
+}
+.menu {
+  width: min(264px, 88vw);
+  max-height: min(340px, 42dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-surface-border);
+  border-radius: 14px;
+  box-shadow:
+    0 12px 38px #10182824,
+    0 2px 6px #1018280a;
+}
+.option.option {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  font-size: 14px;
+  width: 100%;
+  border-radius: 8px;
+}
+.option small {
+  margin-left: auto;
+  color: var(--app-muted);
+}
+.option:hover {
+  background: var(--app-bg);
+}
+.option[aria-selected='true'] {
+  background: var(--mantine-primary-color-light);
+  color: var(--mantine-primary-color-light-color);
+}
+.empty {
+  padding: 10px;
+  color: var(--app-muted);
+  font-size: 14px;
+}
+.body :global(.ProseMirror-yjs-cursor) {
+  position: relative;
+  border-left: 2px solid;
+  margin-left: -1px;
+  margin-right: -1px;
+  pointer-events: none;
+}
+.body :global(.ProseMirror-yjs-cursor) > div {
+  position: absolute;
+  left: -2px;
+  top: -1.65em;
+  font: 11px/1.5 system-ui;
+  padding: 1px 5px;
+  color: white;
+  border-radius: 5px 5px 5px 0;
+  white-space: nowrap;
+  max-width: 120px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}

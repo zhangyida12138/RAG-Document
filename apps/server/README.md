@@ -1,6 +1,6 @@
 # @ragdoc/server
 
-认证服务端（REST）。设计依据与接口契约见 [`docs/auth-design.md`](../../docs/auth-design.md)，仓库约定见 `.agents/skills/rag-document-notes/references/`。
+本地 MySQL 版包含账号、空间、文档树与协作 WebSocket。按[仓库首页](../../README.md)运行 npm run local。MySQL 迁移在 infra/mysql，当前通过 schema_migrations 记录已执行的文件。以下保留基础认证和旧版适配器的使用说明。
 
 ## 运行
 
@@ -14,7 +14,7 @@ npm run typecheck           # tsc 全仓校验
 npm run smoke               # 内存存储的真实 HTTP 冒烟：健康检查→CSRF→注册→登录→受保护接口→登出
 ```
 
-连接 PostgreSQL（生产 / 需要持久化）：
+连接 PostgreSQL（仅基础个人笔记功能）：
 
 ```bash
 npm run migrate             # 需要先设置 DATABASE_URL，按顺序执行 infra/migrations/*.sql
@@ -22,7 +22,7 @@ set DATABASE_URL=postgres://user:pass@127.0.0.1:5432/ragdoc
 npm start
 ```
 
-`DATABASE_URL` 缺省时自动退回内存存储（进程退出即丢数据，仅用于本地与测试），启动时会有一行 warn。
+`DATABASE_URL` 与 `MYSQL_PASSWORD` 均缺省时自动退回内存存储（进程退出即丢数据，仅用于本地与测试），启动时会有一行 warn。
 
 ## 最小配置
 

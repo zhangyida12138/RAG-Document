@@ -7,9 +7,9 @@
 :root {
   color-scheme: light dark;
 
-  --app-bg: #f4f7f5;
-  --app-fg: #0f1f1a;
-  --app-muted: #4b6159;
+  --app-bg: #f5f5f7;
+  --app-fg: #1d1d1f;
+  --app-muted: #60646d;
   --app-surface: #ffffff;
   --app-surface-border: rgba(15, 31, 26, 0.1);
   --app-glass-surface: rgba(255, 255, 255, 0.7);
@@ -17,22 +17,22 @@
   --app-glass-blur: 18px;
   --app-radius-lg: 22px;
   --app-radius-md: 12px;
-  --app-focus-ring: 0 0 0 3px rgba(36, 152, 111, 0.45);
-  --app-shadow-float: 0 28px 70px -40px rgba(6, 26, 20, 0.55);
+  --app-focus-ring: 0 0 0 3px rgba(0, 122, 255, 0.45);
+  --app-shadow-float: 0 28px 70px -40px rgba(15, 38, 80, 0.55);
   --app-motion-fast: 140ms;
   --app-motion-base: 240ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --app-bg: #0b1512;
-    --app-fg: #eaf3ef;
-    --app-muted: #a3b8b0;
-    --app-surface: #12201b;
+    --app-bg: #101114;
+    --app-fg: #f5f5f7;
+    --app-muted: #b4b7c0;
+    --app-surface: #1c1c1e;
     --app-surface-border: rgba(234, 243, 239, 0.14);
-    --app-glass-surface: rgba(18, 32, 27, 0.66);
+    --app-glass-surface: rgba(28, 28, 30, 0.66);
     --app-glass-border: rgba(234, 243, 239, 0.16);
-    --app-focus-ring: 0 0 0 3px rgba(79, 174, 141, 0.55);
+    --app-focus-ring: 0 0 0 3px rgba(96, 175, 255, 0.55);
     --app-shadow-float: 0 28px 70px -40px rgba(0, 0, 0, 0.8);
   }
 }

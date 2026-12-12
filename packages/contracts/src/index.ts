@@ -193,6 +193,10 @@ export function validateLogin(payload: unknown): ValidationResult<LoginRequest> 
 
 /** 对外的笔记（文档）视图，时间统一为 ISO 字符串。 */
 export type NoteRecord = {
+  revision?:number;
+  spaceId?: string | null;
+  live?: boolean;
+  role?: 'reader' | 'editor' | 'owner';
   id: string;
   ownerId: string;
   title: string;
@@ -208,6 +212,11 @@ export type NoteRecord = {
 
 /** 列表只给文档树需要的字段，不带正文。 */
 export type NoteSummary = {
+  board?: boolean;
+  sharedRole?: 'reader' | 'editor' | null;
+  spaceId?: string | null;
+  live?: boolean;
+  role?: 'reader' | 'editor' | 'owner';
   id: string;
   title: string;
   /** 侧栏靠 parentId + sortOrder 还原整棵树。 */

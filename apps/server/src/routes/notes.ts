@@ -2,7 +2,7 @@
  * 笔记（文档）REST：列表、新建、读取、保存、树移动。
  *
  * - 全部需要登录（复用 requireSession），写操作的 CSRF/Origin 校验由 app.ts 的前置中间件统一负责。
- * - 所有者隔离在 store 层保证：非本人文档一律视为不存在 → 404 NOTE_NOT_FOUND。
+ * - 个人文档按所有者隔离。MySQL 共享读取同时检查单篇授权和空间角色。
  * - 时间对外统一 ISO 字符串，字段命名与 @ragdoc/contracts 保持一致。
  * - 列表按 sort_order 返回，前端用 parentId + sortOrder 还原侧栏页面树。
  */
@@ -73,6 +73,20 @@ function toNoteSummary(note: NoteRecord): NoteSummary {
 /** GET /api/notes：本人未归档文档，按 sort_order（同级）升序。 */
 export async function handleListNotes(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  if (ctx.stores.mysql) {
+    const [notes] = await ctx.stores.mysql.execute(
+      `SELECT n.id,n.title,(n.content='ragdoc:canvas:1') AS board,
+      IF(n.owner_id=? OR sm.user_id IS NOT NULL,n.parent_id,NULL) AS parentId, n.sort_order AS sortOrder,
+      n.created_at AS createdAt,n.updated_at AS updatedAt,COALESCE(sm.access_role,m.access_role) AS sharedRole,sn.space_id AS spaceId
+      FROM notes n LEFT JOIN note_shares m ON m.note_id=n.id AND m.user_id=?
+      LEFT JOIN space_notes sn ON sn.note_id=n.id
+      LEFT JOIN space_members sm ON sm.space_id=sn.space_id AND sm.user_id=?
+      WHERE (n.owner_id=? OR m.user_id IS NOT NULL OR sm.user_id IS NOT NULL) AND n.archived_at IS NULL AND sn.space_id <=> ?
+      ORDER BY m.access_role IS NOT NULL,n.sort_order,n.created_at,n.id`,
+      [user.id, user.id, user.id, user.id, ctx.url.searchParams.get('space')],
+    );
+    return sendJson(ctx.res, 200, { notes });
+  }
   const notes = await ctx.stores.notes.listNotesByOwner(user.id);
   const body: NotesListResponse = { notes: notes.map(toNoteSummary) };
   sendJson(ctx.res, 200, body);
@@ -87,13 +101,23 @@ export async function handleCreateNote(ctx: RequestContext): Promise<void> {
     throw errors.validation('文档校验未通过', validation.errors);
   }
 
+  const spaceId = ctx.url.searchParams.get('space');
+  if (spaceId && !ctx.stores.mysql) throw errors.notFound('空间');
   const note = await ctx.stores.notes.createNote({
+    spaceId,
     ownerId: user.id,
     title: validation.value.title,
     content: validation.value.content,
     createdAt: new Date(ctx.now),
   });
-  const body: NoteResponse = { note: toNoteDto(note) };
+  const body = {
+    note: {
+      ...toNoteDto(note),
+      live: Boolean(ctx.stores.mysql),
+      role: note.ownerId === user.id ? 'owner' : 'editor',
+      spaceId,
+    },
+  };
   sendJson(ctx.res, 201, body);
 }
 
@@ -119,6 +143,23 @@ export async function handleDeleteNote(ctx: RequestContext): Promise<void> {
 export async function handleGetNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
   const id = readNoteId(ctx);
+  if (ctx.stores.mysql) {
+    const [rows] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
+      `SELECT n.id,n.title,n.owner_id AS ownerId,
+      IF(n.owner_id=? OR sm.user_id IS NOT NULL,n.parent_id,NULL) AS parentId,n.sort_order AS sortOrder,
+      n.created_at AS createdAt,n.updated_at AS updatedAt,n.archived_at AS archivedAt,
+      n.content,n.archived_at IS NULL AS live,states.revision,
+      COALESCE(sm.access_role,m.access_role,'owner') AS role,sn.space_id AS spaceId FROM notes n
+      LEFT JOIN note_shares m ON m.note_id=n.id AND m.user_id=?
+      LEFT JOIN space_notes sn ON sn.note_id=n.id
+      LEFT JOIN space_members sm ON sm.space_id=sn.space_id AND sm.user_id=?
+      LEFT JOIN note_states states ON states.note_id=n.id
+      WHERE n.id=? AND (n.owner_id=? OR ((m.user_id IS NOT NULL OR sm.user_id IS NOT NULL) AND n.archived_at IS NULL))`,
+      [user.id, user.id, user.id, id, user.id],
+    );
+    if (!rows[0]) throw noteNotFound();
+    return sendJson(ctx.res, 200, { note: rows[0] });
+  }
   const note = await ctx.stores.notes.findNoteById(user.id, id);
   if (note === undefined) {
     throw noteNotFound();

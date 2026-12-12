@@ -13,12 +13,33 @@ const SERVER_ORIGIN = process.env.RAGDOC_SERVER_ORIGIN ?? 'http://127.0.0.1:3000
 
 export default defineConfig({
   plugins: [react()],
+  optimizeDeps: {
+    include: [
+      'lucide-react',
+      'fflate',
+      '@tiptap/suggestion',
+      '@tiptap/react/menus',
+      '@tiptap/core',
+      '@tiptap/react',
+      '@tiptap/pm/model',
+      '@tiptap/markdown',
+      '@tiptap/extension-collaboration',
+      '@tiptap/starter-kit',
+      '@tiptap/extension-task-list',
+      '@tiptap/extension-task-item',
+      '@mantine/spotlight',
+      'yjs',
+      '@tiptap/y-tiptap',
+      'y-protocols/awareness',
+    ],
+  },
   server: {
     port: 5173,
     strictPort: true,
     proxy: {
       '/api': {
         target: SERVER_ORIGIN,
+        ws: true,
         changeOrigin: false,
       },
     },
@@ -27,5 +48,12 @@ export default defineConfig({
     outDir: 'dist',
     emptyOutDir: true,
     sourcemap: true,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (/node_modules\/(?:prosemirror-[^/]+|@tiptap\/pm)\//.test(id)) return 'prosemirror';
+        },
+      },
+    },
   },
 });

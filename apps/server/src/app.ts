@@ -1,3 +1,7 @@
+import { admin } from './routes/admin.ts';
+import { spaces } from './routes/spaces.ts';
+import { team } from './routes/team.ts';
+import { attachLive } from './live.ts';
 /**
  * 组装：config + stores + 限流器 + 路由 → http.Server。
  *
@@ -51,6 +55,13 @@ export type CreatedApp = {
 };
 
 const ROUTES: readonly Route[] = [
+  ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/admin', handler: admin })),
+  ...['/api/spaces', '/api/spaces/:id'].flatMap((pathname) =>
+    ['GET', 'POST'].map((method) => ({ method, pathname, handler: spaces })),
+  ),
+  ...['/api/devices', '/api/trash', '/api/notes/:id/members'].flatMap((pathname) =>
+    ['GET', 'POST'].map((method) => ({ method, pathname, handler: team })),
+  ),
   { method: 'DELETE', pathname: '/api/notes/:id', handler: handleDeleteNote },
   { method: 'GET', pathname: '/api/health', handler: handleHealth },
   { method: 'GET', pathname: '/api/auth/csrf', handler: handleCsrfToken },
@@ -160,7 +171,9 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
     void handle(req, res);
   });
 
+  const stopLive = stores.mysql ? attachLive(server, stores.mysql, config) : undefined;
   async function close(): Promise<void> {
+    stopLive?.();
     const closed = new Promise<void>((resolve, reject) => {
       server.close((error) => {
         if (error === undefined || error === null) {

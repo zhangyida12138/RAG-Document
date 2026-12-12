@@ -1,3 +1,5 @@
+> 本地开发优先使用 [MySQL Compose 启动说明](../README.md)。npm run local 自动生成 MYSQL_PASSWORD、MYSQL_PORT（默认 3307）和 SESSION_SECRET。库名与用户名均为 ragdoc。显式 DATABASE_URL（mysql:// 或 postgres://）优先，仅在两种配置均缺失时使用内存。以下手动示例保留 PostgreSQL 用法。
+
 # 环境变量清单与 `.env` 使用说明
 
 > 依据本轮实际读到的代码：`apps/server/src/config.ts:66-100`（`loadConfig`）、`apps/server/src/scripts/migrate.ts`、`apps/web/vite.config.ts`。
@@ -11,7 +13,10 @@
 | --- | --- | --- | --- | --- |
 | `NODE_ENV` | `apps/server/src/config.ts:67` | `development` | 否 | `development` |
 | `PORT` | `config.ts:82` | `3000` | 否 | `3000` |
-| `DATABASE_URL` | `config.ts:85`、`scripts/migrate.ts` | 空（内存存储） | 否（生产持久化必填） | `postgres://ragdoc:ragdoc@127.0.0.1:5432/ragdoc` |
+| `MYSQL_PORT` | Compose、服务端 | 3307 | 否 | 3307 |
+| `MYSQL_PASSWORD` | Compose、服务端 | 首次自动生成 | 本地 MySQL 必填 | 不要写入 Git |
+| `ADMIN_USER_ID` | 服务端 | 空，关闭后台 | 否 | 已有用户 UUID |
+| `DATABASE_URL` | `config.ts:85`、`scripts/migrate.ts` | 空（优先使用 MYSQL_PASSWORD） | 否（生产持久化必填） | `postgres://ragdoc:ragdoc@127.0.0.1:5432/ragdoc` |
 | `SESSION_SECRET` | `config.ts:70-74` | 开发固定值 `dev-session-secret-do-not-use-in-production` | **生产必填** | 32 字节随机串 |
 | `CSRF_SECRET` | `config.ts:75` | `"<SESSION_SECRET>:csrf"` | 否 | 32 字节随机串 |
 | `ALLOWED_ORIGINS` | `config.ts:77` | `http://localhost:5173,http://localhost:3000` | 否 | 同上 |

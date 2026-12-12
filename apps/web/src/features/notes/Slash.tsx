@@ -1,0 +1,214 @@
+import { Extension, type ChainedCommands } from '@tiptap/core';
+import { isChangeOrigin } from '@tiptap/extension-collaboration';
+import { Suggestion, exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { UnstyledButton } from '@mantine/core';
+import {
+  Heading1,
+  Heading2,
+  Heading3,
+  List,
+  ListOrdered,
+  ListChecks,
+  Quote,
+  PenTool,
+  CodeXml,
+  Pilcrow,
+  Minus,
+  Bold,
+  Italic,
+  Strikethrough,
+  type LucideIcon,
+} from 'lucide-react';
+import styles from './BlockEditor.module.css';
+
+type Item = {
+  name: string;
+  icon: LucideIcon;
+  keywords: string;
+  hint: string;
+  apply: (chain: ChainedCommands) => ChainedCommands;
+};
+const options: Item[] = [
+  { name: '正文', icon: Pilcrow, keywords: 'text paragraph p', hint: '', apply: (c) => c.setParagraph() },
+  {
+    name: '画板',
+    icon: PenTool,
+    keywords: 'board canvas whiteboard drawing',
+    hint: '',
+    apply: (c) => c.insertContent({ type: 'inlineBoard', attrs: { id: crypto.randomUUID() } }),
+  },
+  {
+    name: '一级标题',
+    icon: Heading1,
+    keywords: 'h1 heading 1',
+    hint: '#',
+    apply: (c) => c.setHeading({ level: 1 }),
+  },
+  {
+    name: '二级标题',
+    icon: Heading2,
+    keywords: 'h2 heading 2',
+    hint: '##',
+    apply: (c) => c.setHeading({ level: 2 }),
+  },
+  {
+    name: '三级标题',
+    icon: Heading3,
+    keywords: 'h3 heading 3',
+    hint: '###',
+    apply: (c) => c.setHeading({ level: 3 }),
+  },
+  {
+    name: '待办事项',
+    icon: ListChecks,
+    keywords: 'todo task checkbox 任务 清单',
+    hint: '[]',
+    apply: (c) => c.toggleTaskList(),
+  },
+  {
+    name: '无序列表',
+    icon: List,
+    keywords: 'bullet list 项目符号',
+    hint: '-',
+    apply: (c) => c.toggleBulletList(),
+  },
+  {
+    name: '有序列表',
+    icon: ListOrdered,
+    keywords: 'ordered list 编号',
+    hint: '1.',
+    apply: (c) => c.toggleOrderedList(),
+  },
+  { name: '引用', icon: Quote, keywords: 'quote', hint: '>', apply: (c) => c.toggleBlockquote() },
+  { name: '代码块', icon: CodeXml, keywords: 'code', hint: '```', apply: (c) => c.toggleCodeBlock() },
+  {
+    name: '分隔线',
+    icon: Minus,
+    keywords: 'divider line hr 分割线',
+    hint: '---',
+    apply: (c) => c.setHorizontalRule(),
+  },
+  { name: '粗体', icon: Bold, keywords: 'bold 加粗', hint: '', apply: (c) => c.toggleBold() },
+  { name: '斜体', icon: Italic, keywords: 'italic', hint: '', apply: (c) => c.toggleItalic() },
+  { name: '删除线', icon: Strikethrough, keywords: 'strike', hint: '', apply: (c) => c.toggleStrike() },
+];
+type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
+export function useSlash() {
+  const [popup, setPopup] = useState<Popup | null>(null);
+  const slash = useMemo(
+    () =>
+      Extension.create({
+        name: 'slashCommands',
+        priority: 1100,
+        addProseMirrorPlugins() {
+          const editor = this.editor;
+          return [
+            Suggestion<Item>({
+              editor: this.editor,
+              char: '/',
+              allowedPrefixes: null,
+              allow: ({ editor, state, range }) => {
+                const pos = state.doc.resolve(range.from);
+                const before = pos.parent.textBetween(0, pos.parentOffset);
+                return (
+                  editor.isEditable &&
+                  pos.parent.isTextblock &&
+                  !editor.isActive('codeBlock') &&
+                  !editor.isActive('code') &&
+                  !/[\\/:]$|https?:\/\/\S*$/i.test(before)
+                );
+              },
+              shouldShow: ({ transaction }) => !isChangeOrigin(transaction),
+              items: ({ query }) =>
+                options.filter(
+                  (item) =>
+                    (item.icon !== PenTool || editor.schema.nodes.inlineBoard) &&
+                    (item.name + ' ' + item.keywords).includes(query.toLowerCase()),
+                ),
+              command: ({ editor, range, props }) =>
+                props.apply(editor.chain().focus().deleteRange(range)).run(),
+              render: () => {
+                let active: Popup | null = null;
+                let unmount: (() => void) | undefined;
+                const host = document.createElement('div');
+                host.style.zIndex = '250';
+                const outside = (event: PointerEvent) => {
+                  if (!host.contains(event.target as HTMLElement) && !editor.isDestroyed)
+                    exitSuggestion(editor.view);
+                };
+                const update = (props: SuggestionProps<Item>) => {
+                  active = { host, items: props.items, index: 0, choose: props.command };
+                  setPopup(active);
+                };
+                return {
+                  onStart: (props) => {
+                    document.addEventListener('pointerdown', outside);
+                    update(props);
+                    unmount = props.mount(host);
+                  },
+                  onUpdate: update,
+                  onExit: () => {
+                    document.removeEventListener('pointerdown', outside);
+                    unmount?.();
+                    active = null;
+                    setPopup(null);
+                  },
+                  onKeyDown: ({ view, event }) => {
+                    if (
+                      !active ||
+                      !active.items.length ||
+                      event.isComposing ||
+                      view.composing ||
+                      event.keyCode === 229
+                    )
+                      return false;
+                    if (event.key === 'Enter' || event.key === 'Tab') {
+                      active.choose(active.items[active.index]!);
+                      return true;
+                    }
+                    if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return false;
+                    const len = active.items.length;
+                    active = {
+                      ...active,
+                      index: (active.index + len + (event.key === 'ArrowDown' ? 1 : -1)) % len,
+                    };
+                    setPopup(active);
+                    return true;
+                  },
+                };
+              },
+            }),
+          ];
+        },
+      }),
+    [],
+  );
+  useEffect(() => {
+    popup?.host.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+  }, [popup]);
+  const panel =
+    popup &&
+    createPortal(
+      <div className={styles.menu} role="listbox" aria-label="块命令">
+        {popup.items.length === 0 && <div className={styles.empty}>没有匹配的命令</div>}
+        {popup.items.map(({ name, icon: Icon, hint }, i) => (
+          <UnstyledButton
+            key={name}
+            role="option"
+            aria-selected={i === popup.index}
+            className={styles.option}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => popup.choose(popup.items[i]!)}
+          >
+            <Icon size={17} />
+            {name}
+            <small>{hint}</small>
+          </UnstyledButton>
+        ))}
+      </div>,
+      popup.host,
+    );
+  return { slash, panel };
+}

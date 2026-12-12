@@ -1,6 +1,6 @@
 /**
  * 存储层契约：UserStore / SessionStore / NoteStore + 记录类型。
- * 适配器（memory / postgres）都必须满足这里的行为约定。
+ * 适配器（memory / postgres / mysql）都必须满足这里的行为约定。
  */
 
 export type UserStatus = 'active' | 'disabled';
@@ -59,6 +59,7 @@ export type NoteRecord = {
 };
 
 export type CreateNoteInput = {
+  spaceId?: string | null;
   ownerId: string;
   title: string;
   content: string;
@@ -137,8 +138,8 @@ export type ArchiveNoteInput = {
 };
 
 /**
- * 笔记存储。所有者隔离在这里保证：ownerId 与记录不一致一律返回 undefined，
- * 上层无需再判权限，也不会出现「查到了但不是你的」这种中间态。
+ * 笔记存储。写操作默认要求所有权，MySQL 同时检查团队空间编辑权限。
+ * 共享列表与详情在 MySQL 路由中按登录用户和空间关系读取。
  * 归档（archived_at 非空）的记录不进列表，但按 id 读取与保存仍可见。
  */
 export interface NoteStore {
@@ -162,6 +163,7 @@ export interface NoteStore {
 }
 
 export type Stores = {
+  mysql?: import('mysql2/promise').Pool;
   users: UserStore;
   sessions: SessionStore;
   notes: NoteStore;

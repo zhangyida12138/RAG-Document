@@ -1,0 +1,15 @@
+CREATE TABLE IF NOT EXISTS note_shares (
+  note_id CHAR(36) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  access_role ENUM('editor','reader') NOT NULL,
+  PRIMARY KEY (note_id,user_id),
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+
+CREATE TABLE IF NOT EXISTS note_states (
+  note_id CHAR(36) PRIMARY KEY,
+  snapshot MEDIUMBLOB NOT NULL,
+  revision BIGINT UNSIGNED NOT NULL,
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

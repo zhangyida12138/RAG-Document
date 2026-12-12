@@ -1,0 +1,27 @@
+CREATE TABLE IF NOT EXISTS spaces (
+  id CHAR(36) PRIMARY KEY,
+  owner_id CHAR(36) NOT NULL,
+  name VARCHAR(80) NOT NULL,
+  FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+CREATE TABLE IF NOT EXISTS space_members (
+  space_id CHAR(36) NOT NULL,
+  user_id CHAR(36) NOT NULL,
+  access_role ENUM('editor','reader') NOT NULL,
+  PRIMARY KEY(space_id,user_id),
+  FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+CREATE TABLE IF NOT EXISTS space_notes (
+  note_id CHAR(36) PRIMARY KEY,
+  space_id CHAR(36) NOT NULL,
+  FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE,
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;
+CREATE TABLE IF NOT EXISTS invitations (
+  token_hash CHAR(64) PRIMARY KEY,
+  space_id CHAR(36) NOT NULL,
+  access_role ENUM('editor','reader') NOT NULL,
+  expires_at DATETIME(3) NOT NULL,
+  FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

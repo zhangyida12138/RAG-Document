@@ -1,3 +1,5 @@
+import { postJson } from '../../api/http.ts';
+import type { AuthResponse } from '@ragdoc/contracts';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Alert, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
@@ -40,6 +42,8 @@ function toFieldErrors(errors: readonly FieldError[]): FieldErrors {
 function describeFailure(error: unknown): Failure {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case 'EMAIL_TAKEN':
+        return { message: '邮箱已注册，请直接登录。', fields: {} };
       case 'INVALID_CREDENTIALS':
         return { message: '邮箱或密码不正确，请检查后重试。', fields: {} };
       case 'ACCOUNT_DISABLED':
@@ -83,6 +87,7 @@ export function LoginPage() {
   const { state, signIn } = useSession();
   const returnTo = resolveReturnTo(searchParams.get('returnTo'));
 
+  const [register, setRegister] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -134,7 +139,9 @@ export function LoginPage() {
     setPending(true);
 
     try {
-      const { user } = await login(validation.value);
+      const { user } = register
+        ? await postJson<AuthResponse>('/api/auth/register', validation.value)
+        : await login(validation.value);
       signIn(user, null);
       navigate(returnTo, { replace: true });
     } catch (error) {
@@ -160,22 +167,16 @@ export function LoginPage() {
         <Stack gap="lg">
           <div className={classes.brandRow}>
             <span className={classes.brandMark} aria-hidden="true">
-              <BrandMarkIcon />
+              <BrandMarkIcon size={34} />
             </span>
-            <div>
-              <Text className={classes.brandName}>RAG Document</Text>
-              <Text className={classes.brandMeta} size="xs">
-                在线笔记 · 实时协作
-              </Text>
-            </div>
           </div>
 
           <div>
             <Title id="login-title" order={1} className={classes.title}>
-              登录
+              RAG Document
             </Title>
             <Text id="login-subtitle" className={classes.subtitle} size="sm">
-              使用账号邮箱和密码继续，会话会安全保存在当前设备。
+              {register ? '创建你的笔记空间' : '登录你的笔记空间'}
             </Text>
           </div>
 
@@ -185,7 +186,7 @@ export function LoginPage() {
               tabIndex={-1}
               variant="light"
               color="red"
-              title="登录未成功"
+              title={register ? '注册未成功' : '登录未成功'}
               icon={<AlertIcon />}
               className={classes.alert}
               role="alert"
@@ -201,11 +202,12 @@ export function LoginPage() {
                 ref={emailRef}
                 name="email"
                 label="邮箱"
-                placeholder="you@example.com"
+                placeholder="请输入邮箱地址"
                 autoComplete="username"
                 inputMode="email"
                 spellCheck={false}
                 size="md"
+                withAsterisk={false}
                 required
                 disabled={pending}
                 value={email}
@@ -223,8 +225,9 @@ export function LoginPage() {
                 name="password"
                 label="密码"
                 placeholder="请输入密码"
-                autoComplete="current-password"
+                autoComplete={register ? 'new-password' : 'current-password'}
                 size="md"
+                withAsterisk={false}
                 required
                 disabled={pending}
                 value={password}
@@ -245,19 +248,23 @@ export function LoginPage() {
                 loading={pending}
                 rightSection={pending ? null : <ArrowRightIcon />}
               >
-                {pending ? '正在登录…' : '登录'}
+                {pending ? '请稍候…' : register ? '注册并登录' : '登录'}
               </Button>
             </Stack>
           </form>
 
-          <div className={classes.footer}>
-            <Text size="xs" c="var(--app-muted)">
-              账号由管理员邀请创建。每次登录生成独立会话，可在「会话与设备」中退出本机或全部设备。
-            </Text>
-            <Text size="xs" c="var(--app-muted)">
-              忘记密码？请联系管理员重置。
-            </Text>
-          </div>
+          <Button
+            variant="subtle"
+            size="sm"
+            disabled={pending}
+            onClick={() => {
+              setRegister(!register);
+              setFieldErrors({});
+              setFormError(null);
+            }}
+          >
+            {register ? '已有账号？返回登录' : '没有账号？创建账号'}
+          </Button>
         </Stack>
       </section>
     </main>

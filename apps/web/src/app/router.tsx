@@ -1,9 +1,13 @@
+import { lazy, Suspense } from 'react';
+import { Center, Loader } from '@mantine/core';
 import { Route, Routes } from 'react-router-dom';
 
 import { LoginPage } from '../features/auth/LoginPage.tsx';
 import { RequireAuth } from '../features/auth/session.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
-import { WorkspacePage } from '../pages/WorkspacePage.tsx';
+const WorkspacePage = lazy(async () => ({
+  default: (await import('../pages/WorkspacePage.tsx')).WorkspacePage,
+}));
 
 /**
  * 路由表：
@@ -19,7 +23,15 @@ export function AppRouter() {
         path="/"
         element={
           <RequireAuth>
-            <WorkspacePage />
+            <Suspense
+              fallback={
+                <Center h="100dvh">
+                  <Loader />
+                </Center>
+              }
+            >
+              <WorkspacePage />
+            </Suspense>
           </RequireAuth>
         }
       />

@@ -1,5 +1,7 @@
+import { databaseUrl as resolveDatabaseUrl } from '../config.ts';
+import { createConnection } from 'mysql2/promise';
 /**
- * 顺序执行 infra/migrations/*.sql（按文件名排序，每个文件一个事务）。
+ * MySQL 执行 infra/mysql 并记录版本，PostgreSQL 顺序执行 infra/migrations（每个文件一个事务）。
  * 用法：DATABASE_URL=postgres://... npm run migrate
  */
 
@@ -9,7 +11,29 @@ import { Pool } from 'pg';
 
 const MIGRATIONS_DIR = new URL('../../../../infra/migrations/', import.meta.url);
 
-export async function runMigrations(connectionString: string, migrationsDir: URL = MIGRATIONS_DIR): Promise<string[]> {
+export async function runMigrations(
+  connectionString: string,
+  migrationsDir: URL = MIGRATIONS_DIR,
+): Promise<string[]> {
+  if (connectionString.startsWith('mysql://')) {
+    const dir = new URL('../../../../infra/mysql/', import.meta.url);
+    const db = await createConnection({ uri: connectionString, multipleStatements: true });
+    const applied: string[] = [];
+    try {
+      await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (filename VARCHAR(255) PRIMARY KEY)');
+      for (const file of (await readdir(dir)).filter((name) => name.endsWith('.sql')).sort()) {
+        const [rows] = await db.execute('SELECT filename FROM schema_migrations WHERE filename=?', [file]);
+        if (Array.isArray(rows) && rows.length) continue;
+        // MySQL DDL 隐式提交，各迁移需可重入。
+        await db.query(await readFile(new URL(file, dir), 'utf8'));
+        await db.execute('INSERT INTO schema_migrations VALUES (?)', [file]);
+        applied.push(file);
+      }
+      return applied;
+    } finally {
+      await db.end();
+    }
+  }
   const entries = await readdir(fileURLToPath(migrationsDir));
   const files = entries.filter((name) => name.endsWith('.sql')).sort();
   const pool = new Pool({ connectionString });
@@ -37,9 +61,11 @@ export async function runMigrations(connectionString: string, migrationsDir: URL
   return applied;
 }
 
-const databaseUrl = process.env.DATABASE_URL;
+const databaseUrl = resolveDatabaseUrl(process.env);
 if (databaseUrl === undefined || databaseUrl.trim().length === 0) {
-  console.error('[migrate] 需要 DATABASE_URL，例如 DATABASE_URL=postgres://user:pass@127.0.0.1:5432/ragdoc npm run migrate');
+  console.error(
+    '[migrate] 需要 DATABASE_URL，例如 DATABASE_URL=postgres://user:pass@127.0.0.1:5432/ragdoc npm run migrate',
+  );
   process.exitCode = 1;
 } else {
   try {

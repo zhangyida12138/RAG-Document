@@ -1,3 +1,8 @@
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import { useLocalStorage } from '@mantine/hooks';
+import { spaceId } from './api.ts';
+import { FileText, PenTool, RotateCw } from 'lucide-react';
+import { ActionIcon, UnstyledButton } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 
@@ -7,7 +12,7 @@ import { NOTE_MAX_DEPTH } from '@ragdoc/contracts';
 import type { NoteSummary } from '@ragdoc/contracts';
 
 import { AlertIcon, PlusIcon } from '../../components/icons.tsx';
-import { formatUpdatedAt } from './format.ts';
+
 import classes from './notes.module.css';
 
 /** 每一级缩进的像素宽度：拖拽时横向位移按它换算层级，CSS 里按同一数值渲染缩进。 */
@@ -18,6 +23,7 @@ export type DocumentTreeProps = {
   activeId: string | null;
   status: 'loading' | 'ready' | 'error';
   errorMessage: string | null;
+  readOnly?: boolean;
   creating: boolean;
   onSelect: (id: string) => void;
   onCreate: () => void;
@@ -65,7 +71,7 @@ function compareSiblings(a: NoteSummary, b: NoteSummary): number {
  * - 父级不在列表里（已归档 / 数据断链）的行按顶层处理，否则整棵子树会从侧栏消失；
  * - visited 兜住脏数据里的环，避免无限递归。
  */
-function flattenTree(notes: readonly NoteSummary[]): TreeRow[] {
+function flattenTree(notes: readonly NoteSummary[], collapsed: Set<string>): TreeRow[] {
   const knownIds = new Set(notes.map((note) => note.id));
   const childrenByParent = new Map<string | null, NoteSummary[]>();
   for (const note of notes) {
@@ -90,7 +96,7 @@ function flattenTree(notes: readonly NoteSummary[]): TreeRow[] {
       if (visited.has(note.id)) continue;
       visited.add(note.id);
       rows.push({ note, depth, parentId });
-      walk(note.id, depth + 1);
+      if (!collapsed.has(note.id)) walk(note.id, depth + 1);
     }
   };
   walk(null, 0);
@@ -119,7 +125,11 @@ function isSelfOrDescendant(notes: readonly NoteSummary[], ancestorId: string, c
  * - 往回找最近一层更浅的行作为父级，找不到就是顶层；
  * - index 只数目标父级下、位于插入点之前的兄弟（被拖动的行自身不计），与服务端 clamp 语义一致。
  */
-function resolveDrop(rows: readonly TreeRow[], draggedId: string, target: DropTarget): {
+function resolveDrop(
+  rows: readonly TreeRow[],
+  draggedId: string,
+  target: DropTarget,
+): {
   parentId: string | null;
   index: number;
 } {
@@ -169,7 +179,7 @@ function rowClassName(isDragging: boolean, drop: 'before' | 'after' | undefined)
 }
 
 /**
- * 侧栏文档树：标题 + 更新时间，选中态由 NavLink 的 active 呈现。
+ * 侧栏文档树使用独立按钮控制分支折叠。
  * 长标题用 noWrap 截断，完整标题挂在 title 属性上（悬停可看）。
  *
  * 拖拽用原生 HTML5 API（不引入 dnd 库）：纵向位置 = 插到目标行前/后，
@@ -180,6 +190,7 @@ export function DocumentTree({
   activeId,
   status,
   errorMessage,
+  readOnly,
   creating,
   onSelect,
   onCreate,
@@ -190,7 +201,16 @@ export function DocumentTree({
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
-  const rows = useMemo(() => flattenTree(notes), [notes]);
+  const [folded, setFolded] = useLocalStorage<string[]>({
+    key: 'ragdoc.folds.' + (spaceId ?? 'personal'),
+    defaultValue: [],
+  });
+  const collapsed = useMemo(() => new Set(folded), [folded]);
+  const parents = useMemo(() => new Set(notes.map((n) => n.parentId)), [notes]);
+  const rows = useMemo(() => flattenTree(notes, collapsed), [notes, collapsed]);
+  function toggle(id: string) {
+    setFolded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+  }
   const draggable = onMove !== undefined;
 
   /** 由鼠标位置换算出落点：纵向一半分前后，横向每 INDENT_PX 一级。 */
@@ -202,7 +222,7 @@ export function DocumentTree({
   }
 
   function handleDragStart(event: DragEvent<HTMLElement>, note: NoteSummary): void {
-    if (!draggable) {
+    if (!draggable || (note.sharedRole && !note.spaceId)) {
       event.preventDefault();
       return;
     }
@@ -241,94 +261,133 @@ export function DocumentTree({
   return (
     <Stack gap="sm" className={classes.tree}>
       <Group justify="space-between" gap="xs" wrap="nowrap" className={classes.treeHeader}>
-        <Text size="xs" fw={700} c="var(--app-muted)">
-          文档
-        </Text>
-        <Button
-          size="compact-xs"
-          variant="light"
-          leftSection={<PlusIcon size={14} />}
-          loading={creating}
-          onClick={onCreate}
+        <UnstyledButton
+          aria-expanded={!collapsed.has('root')}
+          onClick={() => toggle('root')}
+          aria-label={collapsed.has('root') ? '展开知识库' : '收起知识库'}
         >
-          新建
-        </Button>
+          <Group gap={5} c="var(--app-muted)">
+            {collapsed.has('root') ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+            <Text size="xs" fw={600}>
+              知识库
+            </Text>
+          </Group>
+        </UnstyledButton>
+        <Group gap={2}>
+          <ActionIcon
+            aria-label="刷新列表"
+            title="刷新列表"
+            variant="subtle"
+            size="sm"
+            color="gray"
+            onClick={onRetry}
+          >
+            <RotateCw size={13} />
+          </ActionIcon>
+          <ActionIcon
+            aria-label="新建文档"
+            title="新建文档"
+            size="sm"
+            color="gray"
+            variant="subtle"
+            disabled={readOnly}
+            loading={creating}
+            onClick={onCreate}
+          >
+            <PlusIcon size={15} />
+          </ActionIcon>
+        </Group>
       </Group>
 
-      <ScrollArea className={classes.treeScroll} type="hover" offsetScrollbars>
-        {status === 'loading' ? <TreeSkeleton /> : null}
+      {!collapsed.has('root') && (
+        <ScrollArea className={classes.treeScroll} type="hover" offsetScrollbars>
+          {status === 'loading' ? <TreeSkeleton /> : null}
 
-        {status === 'error' ? (
-          <Alert
-            variant="light"
-            color="red"
-            icon={<AlertIcon size={16} />}
-            title="文档列表加载失败"
-            role="alert"
-          >
-            <Stack gap="xs" align="flex-start">
-              <Text size="xs">{errorMessage ?? '请稍后重试。'}</Text>
-              <Button size="compact-xs" variant="light" onClick={onRetry}>
-                重试
-              </Button>
+          {status === 'error' ? (
+            <Alert
+              variant="light"
+              color="red"
+              icon={<AlertIcon size={16} />}
+              title="文档列表加载失败"
+              role="alert"
+            >
+              <Stack gap="xs" align="flex-start">
+                <Text size="xs">{errorMessage ?? '请稍后重试。'}</Text>
+                <Button size="compact-xs" variant="light" onClick={onRetry}>
+                  重试
+                </Button>
+              </Stack>
+            </Alert>
+          ) : null}
+
+          {status === 'ready' && rows.length === 0 ? (
+            <Stack gap={4} align="center" className={classes.treeEmpty}>
+              <Text size="sm" fw={500}>
+                还没有文档
+              </Text>
             </Stack>
-          </Alert>
-        ) : null}
+          ) : null}
 
-        {status === 'ready' && rows.length === 0 ? (
-          <Stack gap={4} align="center" className={classes.treeEmpty}>
-            <Text size="sm" fw={500}>
-              还没有文档
-            </Text>
-            <Text size="xs" c="var(--app-muted)" ta="center">
-              点「新建」创建第一篇，正文会自动保存。
-            </Text>
-          </Stack>
-        ) : null}
+          {status === 'ready' && rows.length > 0 ? (
+            <Stack gap={2} className={classes.treeList}>
+              {rows.map((row) => {
+                const isDragging = row.note.id === draggingId;
+                const drop = dropTarget?.rowId === row.note.id ? dropTarget.position : undefined;
+                // 缩进走 CSS 变量：具体像素值由 notes.module.css 决定，组件只给层级
+                const style = { '--row-depth': row.depth } as CSSProperties;
+                return (
+                  <div key={row.note.id} className={classes.branch} style={style}>
+                    {parents.has(row.note.id) ? (
+                      <ActionIcon
+                        aria-label={(collapsed.has(row.note.id) ? '展开' : '收起') + row.note.title}
+                        aria-expanded={!collapsed.has(row.note.id)}
+                        variant="subtle"
+                        color="gray"
+                        size="xs"
+                        onClick={() => toggle(row.note.id)}
+                      >
+                        {collapsed.has(row.note.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                      </ActionIcon>
+                    ) : (
+                      <span />
+                    )}
+                    <NavLink
+                      component="button"
+                      type="button"
+                      variant="light"
+                      active={row.note.id === activeId}
+                      aria-current={row.note.id === activeId ? 'true' : undefined}
+                      noWrap
+                      className={rowClassName(isDragging, drop)}
+                      classNames={{ label: classes.treeItemLabel }}
+                      leftSection={row.note.board ? <PenTool size={16} /> : <FileText size={16} />}
+                      label={(row.note.sharedRole ? '共享 · ' : '') + row.note.title}
 
-        {status === 'ready' && rows.length > 0 ? (
-          <Stack gap={2} className={classes.treeList}>
-            {rows.map((row) => {
-              const isDragging = row.note.id === draggingId;
-              const drop = dropTarget?.rowId === row.note.id ? dropTarget.position : undefined;
-              // 缩进走 CSS 变量：具体像素值由 notes.module.css 决定，组件只给层级
-              const style = { '--row-depth': row.depth } as CSSProperties;
-              return (
-                <NavLink
-                  key={row.note.id}
-                  component="button"
-                  type="button"
-                  variant="light"
-                  active={row.note.id === activeId}
-                  aria-current={row.note.id === activeId ? 'true' : undefined}
-                  noWrap
-                  className={rowClassName(isDragging, drop)}
-                  classNames={{ label: classes.treeItemLabel }}
-                  label={row.note.title}
-                  description={formatUpdatedAt(row.note.updatedAt)}
-                  title={row.note.title}
-                  style={style}
-                  draggable={draggable}
-                  onDragStart={(event) => {
-                    handleDragStart(event, row.note);
-                  }}
-                  onDragOver={(event) => {
-                    handleDragOver(event, row);
-                  }}
-                  onDrop={(event) => {
-                    handleDrop(event, row);
-                  }}
-                  onDragEnd={handleDragEnd}
-                  onClick={() => {
-                    onSelect(row.note.id);
-                    onNavigate?.();
-                  }}
-                />
-              );
-            })}
-          </Stack>
-        ) : null}
-      </ScrollArea>
+                      title={row.note.title}
+
+                      draggable={draggable}
+                      onDragStart={(event) => {
+                        handleDragStart(event, row.note);
+                      }}
+                      onDragOver={(event) => {
+                        handleDragOver(event, row);
+                      }}
+                      onDrop={(event) => {
+                        handleDrop(event, row);
+                      }}
+                      onDragEnd={handleDragEnd}
+                      onClick={() => {
+                        onSelect(row.note.id);
+                        onNavigate?.();
+                      }}
+                    />
+                  </div>
+                );
+              })}
+            </Stack>
+          ) : null}
+        </ScrollArea>
+      )}
     </Stack>
   );
 }

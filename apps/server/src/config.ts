@@ -11,6 +11,7 @@ export type AppConfig = {
   port: number;
   nodeEnv: string;
   isProduction: boolean;
+  adminUserId?: string;
   databaseUrl: string | undefined;
   sessionSecret: string;
   csrfSecret: string;
@@ -63,6 +64,13 @@ function readBool(env: EnvLike, key: string, fallback: boolean): boolean {
   throw new Error(`环境变量 ${key} 必须是 true/false，实际为 "${raw}"`);
 }
 
+export function databaseUrl(env: EnvLike): string | undefined {
+  const explicit = readString(env, 'DATABASE_URL');
+  const password = readString(env, 'MYSQL_PASSWORD');
+  if (explicit || !password) return explicit;
+  return `mysql://ragdoc:${encodeURIComponent(password)}@127.0.0.1:${readInt(env, 'MYSQL_PORT', 3307)}/ragdoc`;
+}
+
 export function loadConfig(env: EnvLike = process.env): AppConfig {
   const nodeEnv = readString(env, 'NODE_ENV') ?? 'development';
   const isProduction = nodeEnv === 'production';
@@ -82,7 +90,8 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
     port: readInt(env, 'PORT', 3000),
     nodeEnv,
     isProduction,
-    databaseUrl: readString(env, 'DATABASE_URL'),
+    adminUserId: readString(env,'ADMIN_USER_ID'),
+    databaseUrl: databaseUrl(env),
     sessionSecret,
     csrfSecret,
     allowedOrigins,

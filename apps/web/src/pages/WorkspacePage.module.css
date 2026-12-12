@@ -5,7 +5,7 @@
  */
 
 .header.header {
-  border-bottom: 1px solid var(--app-surface-border);
+  border-bottom: 0;
   background: var(--app-surface);
 }
 
@@ -26,29 +26,25 @@
 }
 
 .navbar.navbar {
-  background: var(--app-surface);
+  background: var(--app-bg);
 }
 
 .headerInner {
   height: 100%;
 }
 
-.brandMark {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 28px;
-  place-items: center;
-  border-radius: var(--app-radius-md);
-  color: #ffffff;
-  background: linear-gradient(135deg, #34a07c, #0a7054);
-}
-
-.brandName {
-  letter-spacing: 0.01em;
+.feedback {
+  min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
 }
-
+.headerInner > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.headerInner > div:last-child {
+  flex-shrink: 0;
+}
 .mainInner {
   display: flex;
   height: 100%;
@@ -59,10 +55,4 @@
 
 .drawerTree {
   height: calc(100dvh - 108px);
-}
-
-@media (max-width: 30em) {
-  .brandName {
-    display: none;
-  }
 }

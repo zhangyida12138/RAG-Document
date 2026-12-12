@@ -89,7 +89,7 @@ export function RequireAuth({ children }: { children: ReactNode }) {
     return <SessionGateLoading />;
   }
   if (state.status === 'anonymous') {
-    const returnTo = `${location.pathname}${location.search}`;
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
     return <Navigate to={buildLoginPath(returnTo)} replace />;
   }
   return <>{children}</>;

@@ -1,7 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { spaceId } from './api.ts';
+import { useLive, settleChanges } from './live.ts';
+import { lazy, Suspense, useEffect, useRef } from 'react';
 
-import { Alert, Button, Group, Skeleton, Stack, Text, TextInput, Textarea } from '@mantine/core';
-import { NOTE_CONTENT_MAX_LENGTH, NOTE_DEFAULT_TITLE, NOTE_TITLE_MAX_LENGTH } from '@ragdoc/contracts';
+import { Alert, Button, Group, Portal, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { NOTE_DEFAULT_TITLE, NOTE_TITLE_MAX_LENGTH } from '@ragdoc/contracts';
 
 import { AlertIcon, PlusIcon } from '../../components/icons.tsx';
 import { formatUpdatedAt } from './format.ts';
@@ -10,6 +12,8 @@ import type { ActiveStatus, DocumentDraft, SaveStatus } from './useDocument.ts';
 import classes from './notes.module.css';
 
 export type EditorPaneProps = {
+  ancestors?: { id: string; title: string }[];
+  onNavigate?: (id: string) => void;
   activeStatus: ActiveStatus;
   draft: DocumentDraft | null;
   activeError: string | null;
@@ -17,16 +21,19 @@ export type EditorPaneProps = {
   saveError: string | null;
   savedAt: string | null;
   dirty: boolean;
+  readOnly?: boolean;
   creating: boolean;
   onChange: (patch: Partial<DocumentDraft>) => void;
   onSave: () => void;
   onCreate: () => void;
 };
 
-const MOD_KEY_LABEL = 'Ctrl/⌘+S';
+const Board = lazy(() => import('./Board.tsx'));
+const BlockEditor = lazy(() => import('./BlockEditor.tsx'));
 
-/** 只用 Mantine 组件：多行正文用 Textarea，块编辑器（Tiptap/Yjs）留给下一阶段。 */
 export function EditorPane({
+  ancestors,
+  onNavigate,
   activeStatus,
   draft,
   activeError,
@@ -34,14 +41,16 @@ export function EditorPane({
   saveError,
   savedAt,
   dirty,
+  readOnly,
   creating,
   onChange,
   onSave,
   onCreate,
 }: EditorPaneProps) {
+  const live = useLive(draft?.liveId);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
-  const canSave = activeStatus === 'ready' && draft !== null;
+  const canSave = live.room?.role !== 'reader' && activeStatus === 'ready' && draft !== null;
 
   // Ctrl/Cmd+S：只有确实会触发保存时才拦截浏览器默认行为，输入法组合期间不响应
   useEffect(() => {
@@ -56,6 +65,7 @@ export function EditorPane({
         return;
       }
       event.preventDefault();
+      void settleChanges();
       onSaveRef.current();
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -93,6 +103,7 @@ export function EditorPane({
                 size="compact-sm"
                 variant="light"
                 leftSection={<PlusIcon size={14} />}
+                disabled={readOnly}
                 loading={creating}
                 onClick={onCreate}
               >
@@ -111,12 +122,12 @@ export function EditorPane({
         <div className={classes.editorInner}>
           <div className={classes.editorPlaceholder}>
             <Stack gap={8} align="center" maw={420}>
-              <Text fw={600}>还没有打开任何文档</Text>
               <Text size="sm" c="var(--app-muted)" ta="center">
-                新建一篇文档开始记录，标题与正文会在停止输入后自动保存。
+                {readOnly ? '暂无页面' : ''}
               </Text>
               <Button
                 leftSection={<PlusIcon size={14} />}
+                disabled={readOnly}
                 loading={creating}
                 onClick={onCreate}
                 mt={4}
@@ -134,26 +145,60 @@ export function EditorPane({
 
   return (
     <section className={classes.editor} aria-label="文档编辑区">
-      <div className={classes.editorInner}>
+      <div className={classes.editorInner} style={live.room?.board ? { maxWidth: '100%' } : undefined}>
         <div className={classes.editorSurface}>
-          <div className={classes.editorMeta}>
-            <SaveStatusIndicator
-              status={saveStatus}
-              dirty={dirty}
-              savedAt={savedAt}
-              errorMessage={saveError}
-            />
-            <Group gap="xs" wrap="nowrap">
-              <Text size="xs" c="var(--app-muted)" visibleFrom="sm">
-                {MOD_KEY_LABEL} 立即保存
+          <Portal target="#save-feedback">
+            {draft.liveId && !dirty && saveStatus !== 'error' ? (
+              <Text
+                size="xs"
+                c={live.blocked ? 'red' : 'var(--app-muted)'}
+                role="status"
+                title={live.online.join('、')}
+              >
+                {live.status}
+                {live.online.length > 1 ? ' · ' + live.online.length + ' 人在线' : ''}{' '}
+                {live.room?.role === 'reader' ? '· 只读' : ''}
               </Text>
-              <Button size="compact-xs" variant="subtle" onClick={onSave}>
-                保存
-              </Button>
-            </Group>
-          </div>
+            ) : (
+              <SaveStatusIndicator
+                status={saveStatus}
+                dirty={dirty}
+                savedAt={savedAt}
+                errorMessage={saveError}
+              />
+            )}
+          </Portal>
 
+          {ancestors && ancestors.length > 0 && (
+            <Group gap={0} mt="xs" aria-label="上级目录">
+              {ancestors.map((n) => (
+                <Button
+                  size="compact-xs"
+                  variant="subtle"
+                  color="gray"
+                  key={n.id}
+                  onClick={() => onNavigate?.(n.id)}
+                >
+                  {n.title} ›
+                </Button>
+              ))}
+            </Group>
+          )}
           <TextInput
+            readOnly={
+              live.blocked ||
+              (!!draft.liveId && draft.role !== 'owner' && !(spaceId && draft.role === 'editor'))
+            }
+            onKeyDown={(e) => {
+              if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+              const body = e.currentTarget
+                .closest('section')
+                ?.querySelector<HTMLElement>('[contenteditable=true]');
+              if (body) {
+                e.preventDefault();
+                body.focus();
+              }
+            }}
             value={draft.title}
             onChange={(event) => {
               onChange({ title: event.currentTarget.value });
@@ -172,23 +217,26 @@ export function EditorPane({
             </Alert>
           ) : null}
 
-          <div className={classes.bodyWrap}>
-            <Textarea
-              value={draft.content}
-              onChange={(event) => {
-                onChange({ content: event.currentTarget.value });
-              }}
-              placeholder="从这里开始写…"
-              aria-label="文档正文"
-              maxLength={NOTE_CONTENT_MAX_LENGTH}
-              autosize={false}
-              variant="unstyled"
-              classNames={{ input: classes.bodyInput }}
-            />
-          </div>
+          <Suspense fallback={<Skeleton height={200} />}>
+            {live.blocked ? (
+              <Alert color="red">{live.status}</Alert>
+            ) : draft.liveId && !live.room ? (
+              <Skeleton height={240} />
+            ) : live.room?.board ? (
+              <Board doc={live.room.doc} readOnly={live.room.role === 'reader'} />
+            ) : (
+              <BlockEditor
+                awareness={live.room?.awareness}
+                doc={live.room?.doc}
+                readOnly={live.room?.role === 'reader'}
+                initial={draft.content}
+                onChange={onChange}
+              />
+            )}
+          </Suspense>
         </div>
 
-        {savedTime.length === 0 ? null : (
+        {draft.liveId || savedTime.length === 0 ? null : (
           <Text size="xs" c="var(--app-muted)" ta="center">
             最后保存：{savedTime}
           </Text>

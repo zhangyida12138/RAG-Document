@@ -1,0 +1,128 @@
+import { useEffect, useRef, useState } from 'react';
+import { ActionIcon, Modal } from '@mantine/core';
+import { Maximize2, PenTool } from 'lucide-react';
+import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
+import type * as Y from 'yjs';
+import Board, { fitBoard, paint, type Shape } from './Board.tsx';
+import { inlineBoard } from './boardNode.ts';
+
+function Preview({ doc, id, readOnly }: { doc: Y.Doc; id: string; readOnly: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState(false);
+  const [empty, setEmpty] = useState(true);
+  const shapes = doc.getMap<Shape>('board:' + id);
+  useEffect(() => {
+    const el = canvas.current!;
+    let frame = 0;
+    function draw() {
+      frame = 0;
+      const w = el.clientWidth,
+        h = el.clientHeight;
+      if (!w || !h) return;
+      const ratio = Math.min(devicePixelRatio, 2);
+      el.width = Math.round(w * ratio);
+      el.height = Math.round(h * ratio);
+      const ctx = el.getContext('2d')!;
+      const { scale, dx, dy } = fitBoard(shapes, w, h);
+      ctx.setTransform(scale * ratio, 0, 0, scale * ratio, dx * ratio, dy * ratio);
+      ctx.lineWidth = 2;
+      for (const shape of shapes.values()) paint(ctx, shape);
+      setEmpty(!shapes.size);
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(draw);
+    };
+    const resize = new ResizeObserver(schedule);
+    resize.observe(el);
+    shapes.observe(schedule);
+    return () => {
+      resize.disconnect();
+      shapes.unobserve(schedule);
+      cancelAnimationFrame(frame);
+    };
+  }, [shapes]);
+  function open() {
+    trigger.current?.focus({ preventScroll: true });
+    setOpened(true);
+  }
+  const label = readOnly ? '全屏查看画板' : '全屏编辑画板';
+  return (
+    <NodeViewWrapper contentEditable={false}>
+      <div
+        onDoubleClick={open}
+        style={{
+          position: 'relative',
+          margin: '16px 0',
+          borderRadius: 14,
+          overflow: 'hidden',
+          border: '1px solid #e3e7ed',
+          background: 'radial-gradient(#dce1e9 0.85px,transparent 1px) 0 0/18px 18px #fafbfc',
+          cursor: 'zoom-in',
+          userSelect: 'none',
+        }}
+      >
+        <canvas
+          ref={canvas}
+          aria-label="画板缩略图"
+          style={{ display: 'block', width: '100%', height: 220 }}
+        />
+        {empty && (
+          <span
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              fontSize: 14,
+              color: '#586579',
+              pointerEvents: 'none',
+            }}
+          >
+            <PenTool size={17} />
+            {readOnly ? '空白画板' : '双击编辑画板'}
+          </span>
+        )}
+        <ActionIcon
+          ref={trigger}
+          variant="white"
+          color="gray"
+          aria-label={label}
+          title={label}
+          onClick={open}
+          style={{ position: 'absolute', right: 10, top: 10 }}
+        >
+          <Maximize2 size={16} />
+        </ActionIcon>
+      </div>
+      <Modal
+        fullScreen
+        opened={opened}
+        onClose={() => setOpened(false)}
+        title={readOnly ? '画板 · 只读' : '画板'}
+        closeButtonProps={{ 'aria-label': '关闭画板' }}
+        styles={{
+          content: { display: 'flex', flexDirection: 'column', height: '100dvh' },
+          body: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
+        }}
+      >
+        <Board doc={doc} boardId={id} readOnly={readOnly} />
+      </Modal>
+    </NodeViewWrapper>
+  );
+}
+
+export function boardExtension(doc: Y.Doc) {
+  return inlineBoard.extend({
+    addNodeView() {
+      return ReactNodeViewRenderer(
+        ({ node, editor }) => (
+          <Preview key={node.attrs.id} doc={doc} id={node.attrs.id} readOnly={!editor.isEditable} />
+        ),
+        { stopEvent: () => true },
+      );
+    },
+  });
+}

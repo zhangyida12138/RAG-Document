@@ -1,0 +1,161 @@
+import { Awareness, removeAwarenessStates } from 'y-protocols/awareness';
+import { useEffect, useState } from 'react';
+import * as Y from 'yjs';
+
+// 文档切换后也跟踪尚未收到服务端提交确认的编辑，退出前等待所有页面。
+const pendingRooms = new Set<() => void>();
+export async function settleChanges() {
+  const limit = Date.now() + 5000;
+  for (const flush of pendingRooms) flush();
+  while (pendingRooms.size && Date.now() < limit) await new Promise((resolve) => setTimeout(resolve, 60));
+  return pendingRooms.size === 0;
+}
+type Room = { awareness: Awareness; doc: Y.Doc; role: string; board: boolean };
+type State = { room?: Room; status: string; online: string[]; pending: boolean; blocked?: boolean };
+const initial: State = { status: '正在连接…', online: [], pending: false };
+const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+
+export function useLive(id?: string) {
+  const [state, setState] = useState<State>(initial);
+  useEffect(() => {
+    if (!id) return;
+    const doc = new Y.Doc();
+    const awareness = new Awareness(doc);
+    let cursorTimer = 0;
+    let socket: WebSocket;
+    const notify = () => {
+      if (!ready || cursorTimer || disposed) return;
+      cursorTimer = window.setTimeout(() => {
+        cursorTimer = 0;
+        if (ready && socket.readyState === WebSocket.OPEN)
+          socket.send(JSON.stringify({ cursor: awareness.getLocalState()?.cursor ?? null }));
+      }, 90);
+    };
+    awareness.on('update', notify);
+    let retry = 0,
+      timer = 0,
+      watchdog = 0;
+    let stateReadOnly = false;
+    let disposed = false,
+      ready = false,
+      blocked = false;
+    let queue: Uint8Array[] = [];
+    let flight: Uint8Array | undefined;
+    const dirty = () => Boolean(queue.length || flight);
+    function protect(event: BeforeUnloadEvent) {
+      if (dirty()) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    }
+    function report(patch: Partial<State>) {
+      if (!disposed) setState((last) => ({ ...last, ...patch, pending: dirty() }));
+    }
+    function flush() {
+      if (!ready || flight || !queue.length || socket.readyState !== WebSocket.OPEN) return;
+      flight = Y.mergeUpdates(queue);
+      queue = [];
+      socket.send(new Uint8Array(flight));
+    }
+    function changed(update: Uint8Array, origin: unknown) {
+      if (origin === 'remote' || blocked || disposed || stateReadOnly) return;
+      pendingRooms.add(flush);
+      queue.push(update);
+      if (queue.length === 1) {
+        report({ status: ready ? '正在保存…' : '离线 · 待保存' });
+        timer = window.setTimeout(flush, 65);
+      }
+    }
+    function finish() {
+      pendingRooms.delete(flush);
+      clearTimeout(cursorTimer);
+      awareness.off('update', notify);
+      awareness.destroy();
+      clearTimeout(retry);
+      clearTimeout(watchdog);
+      clearTimeout(timer);
+      window.removeEventListener('beforeunload', protect);
+      doc.off('update', changed);
+      socket.close();
+    }
+    function connect() {
+      socket = new WebSocket(
+        (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/api/live/' + id,
+      );
+      const heartbeat = () => {
+        clearTimeout(watchdog);
+        watchdog = window.setTimeout(() => socket.close(), 16000);
+      };
+      heartbeat();
+      socket.onmessage = (event) => {
+        heartbeat();
+        const msg = JSON.parse(event.data);
+        if (msg.initial) {
+          Y.applyUpdate(doc, bytes(msg.initial), 'remote');
+          stateReadOnly = msg.role === 'reader';
+          if (stateReadOnly && dirty()) {
+            socket.close(4003);
+            return;
+          }
+          ready = true;
+          report({
+            room: { awareness, doc, role: msg.role, board: msg.board },
+            status: dirty() ? '正在保存…' : '已同步',
+          });
+          flush();
+        }
+        if (msg.left) removeAwarenessStates(awareness, [-msg.left], 'remote');
+        if (msg.number) {
+          const key = -msg.number;
+          awareness.states.set(key, {
+            cursor: msg.cursor,
+            user: { name: msg.name, color: ['#b93886', '#0076bc', '#087d62', '#b95804'][msg.number % 4] },
+          });
+          awareness.meta.set(key, { clock: 0, lastUpdated: Date.now() });
+          awareness.emit('change', [{ added: [], updated: [key], removed: [] }, 'remote']);
+        }
+        if (msg.online) report({ online: msg.online });
+        if (msg.update) Y.applyUpdate(doc, bytes(msg.update), 'remote');
+        if (msg.ack) {
+          flight = undefined;
+          if (!dirty()) pendingRooms.delete(flush);
+          if (!dirty() && disposed) return finish();
+          report({ status: dirty() ? '正在保存…' : '已保存' });
+          flush();
+        }
+      };
+      socket.onclose = (event) => {
+        ready = false;
+        removeAwarenessStates(
+          awareness,
+          [...awareness.states.keys()].filter((k) => k < 0),
+          'remote',
+        );
+        clearTimeout(watchdog);
+        if (flight) queue.unshift(flight);
+        flight = undefined;
+        if (disposed && !dirty()) return;
+        if ([4003, 4009].includes(event.code)) {
+          blocked = true;
+          report({
+            blocked: true,
+            status: event.code === 4003 ? '权限已变化，请刷新页面' : '文档超过限制，保存失败',
+          });
+          if (disposed) finish();
+          return;
+        }
+        report({ status: dirty() ? '离线 · 待保存' : '正在重新连接…', online: [] });
+        retry = window.setTimeout(connect, 1500);
+      };
+    }
+    doc.on('update', changed);
+    window.addEventListener('beforeunload', protect);
+    connect();
+    return () => {
+      disposed = true;
+      if (!dirty() || blocked) finish();
+      else flush();
+    };
+  }, [id]);
+  return state;
+}

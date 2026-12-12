@@ -5,9 +5,9 @@ import { loadConfig } from './config.ts';
 
 const config = loadConfig();
 const app = createApp({ config });
-const storeKind = config.databaseUrl === undefined ? 'memory' : 'postgres';
+const storeKind = config.databaseUrl === undefined ? 'memory' : config.databaseUrl.startsWith('mysql://') ? 'mysql' : 'postgres';
 
-app.server.listen(config.port, () => {
+app.server.listen(config.port, config.isProduction ? '0.0.0.0' : '127.0.0.1', () => {
   console.log(`[server] 监听 http://127.0.0.1:${config.port} (env=${config.nodeEnv}, store=${storeKind})`);
 });
 

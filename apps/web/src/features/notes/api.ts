@@ -23,9 +23,12 @@ type NoteResponse = {
   note: NoteRecord;
 };
 
+export const spaceId = new URLSearchParams(location.search).get('space');
+const listPath = spaceId ? '/api/notes?space='+encodeURIComponent(spaceId) : '/api/notes';
+
 /** GET /api/notes：本人未归档文档，服务端按 parentId + sortOrder 返回树顺序。 */
 export async function listNotes(): Promise<NoteSummary[]> {
-  const body = await requestJson<NotesListResponse>('/api/notes', { method: 'GET' });
+  const body = await requestJson<NotesListResponse>(listPath, { method: 'GET' });
   return body.notes;
 }
 
@@ -39,7 +42,7 @@ export async function getNote(id: string): Promise<NoteRecord> {
 
 /** POST /api/notes：省略字段时服务端补缺省标题与空正文。 */
 export async function createNote(input: Partial<CreateNoteRequest> = {}): Promise<NoteRecord> {
-  const body = await postJson<NoteResponse>('/api/notes', input);
+  const body = await postJson<NoteResponse>(listPath, input);
   return body.note;
 }
 
