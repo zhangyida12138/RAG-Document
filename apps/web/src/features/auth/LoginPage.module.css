@@ -98,13 +98,11 @@
 .card button[type='submit'] {
   margin-top: 6px;
 }
-@media (prefers-color-scheme: dark) {
-  .page {
-    background: linear-gradient(150deg, #10141d, #172548, #292345);
-  }
-  .aura {
-    opacity: 0.32;
-  }
+:global([data-mantine-color-scheme='dark']) .page {
+  background: linear-gradient(150deg, #10141d, #172548, #292345);
+}
+:global([data-mantine-color-scheme='dark']) .aura {
+  opacity: 0.32;
 }
 @media (max-width: 30em) {
   .card {

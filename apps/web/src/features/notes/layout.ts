@@ -115,6 +115,17 @@ export function selectShortcut(e: KeyboardEvent) {
 }
 
 export function blockKeys(view: EditorView, e: KeyboardEvent) {
+  if (view.editable && e.key === 'Enter' && e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey && !e.isComposing && !view.composing) {
+    const {selection, schema, tr} = view.state;
+    const head = selection.$head;
+    for(let d=1;d<=head.depth;d++){
+      if(!['table','codeBlock'].includes(head.node(d).type.name)) continue;
+      const pos=head.after(d);
+      if(tr.doc.nodeAt(pos)?.type.name!=='paragraph') tr.insert(pos,schema.nodes.paragraph!.create());
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc,pos+1)).setStoredMarks([]).scrollIntoView());
+      return true;
+    }
+  }
   const expand = selectShortcut(e);
   if (!expand && (e.isComposing || e.ctrlKey || e.metaKey || e.shiftKey)) return false;
   const { selection, tr, doc } = view.state;

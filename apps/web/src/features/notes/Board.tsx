@@ -1,3 +1,5 @@
+import { useComputedColorScheme } from '@mantine/core';
+import { InkMenu } from './InkMenu.tsx';
 import { SequenceEditor } from './SequenceEditor.tsx';
 import { sequenceSize } from './sequence.ts';
 import { ListOrdered } from 'lucide-react';
@@ -105,7 +107,7 @@ type Control = {
   duplicate: () => void;
   image: (file: File, p?: Point) => void;
   reset: () => void;
-  changeColor: (value: string) => void;
+  changeColor: (value: string, field?: "color"|"fillColor"|"textColor") => void;
 };
 const normalize = (n: number) => ((Math.round(n) % 360) + 360) % 360;
 function handles(s: Shape, scale: number) {
@@ -152,6 +154,9 @@ export default function Board({
   readOnly: boolean;
   boardId?: string;
 }) {
+  const dark = useComputedColorScheme('light') === 'dark';
+  const refreshTheme = useRef<(() => void) | null>(null);
+  useEffect(() => { refreshTheme.current?.(); }, [dark]);
   const mini = useRef<HTMLCanvasElement>(null);
   const [branchCount, setBranchCount] = useState(0);
   const [count, setCount] = useState(0);
@@ -229,8 +234,10 @@ export default function Board({
         if (folded.has(id)) for (const child of tree.descendants(id)) ids.add(child);
       return ids;
     }
+    const theme = { background: '', grid: '', dark: false };
     const map = overview(
       mini.current!,
+      theme,
       visible,
       (id) => cache.get(id),
       (x, y) => {
@@ -240,6 +247,16 @@ export default function Board({
         schedule();
       },
     );
+    // Repaint the cached minimap without resetting selection, history or camera.
+    refreshTheme.current = () => {
+      const css = getComputedStyle(el);
+      theme.background = css.getPropertyValue('--app-workspace').trim();
+      theme.grid = css.getPropertyValue('--app-grid').trim();
+      theme.dark = css.colorScheme === 'dark';
+      map.invalidate();
+      schedule();
+    };
+    refreshTheme.current();
     let rect: { start: Point; end: Point; original: Set<string>; extend: boolean } | undefined;
     function updateBox(p: Point, cancel = false) {
       if (!rect) return;
@@ -306,9 +323,9 @@ export default function Board({
         el.height = Math.round(h * ratio);
       }
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-      ctx.fillStyle = '#fafbfc';
+      ctx.fillStyle = theme.background;
       ctx.fillRect(0, 0, w, h);
-      ctx.fillStyle = '#d5dae3';
+      ctx.fillStyle = theme.grid;
       const step = 24 * Math.max(0.55, scale);
       for (let x = dx % step; x < w; x += step)
         for (let y = dy % step; y < h; y += step) ctx.fillRect(x, y, 1.5, 1.5);
@@ -317,7 +334,7 @@ export default function Board({
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       visible.forEach((s) => {
-        if (s.tool === '连接') paintLink(ctx, s, get, selection.has(s.id));
+        if (s.tool === '连接') paintLink(ctx, s, get, selection.has(s.id), theme.dark);
       });
       function render(s: Shape) {
         const b = box(s);
@@ -328,7 +345,7 @@ export default function Board({
           b.y * scale + dy > h
         )
           return;
-        paint(ctx, s, s.tool === '图片' ? cache.get(s.id) : undefined);
+        paint(ctx, s, s.tool === '图片' ? cache.get(s.id) : undefined, theme.dark);
         if (!readOnly && selection.has(s.id)) {
           const r = rawBox(s),
             o = center(r);
@@ -408,7 +425,7 @@ export default function Board({
         const end = target ?? { ...source, id: '', ...pointer, w: 0, h: 0, angle: 0 };
         ctx.save();
         ctx.setLineDash([7 / scale, 5 / scale]);
-        paintLink(ctx, connect(source, end), (id) => (id === source.id ? source : end), true);
+        paintLink(ctx, connect(source, end), (id) => (id === source.id ? source : end), true, theme.dark);
         ctx.setLineDash([]);
         ctx.strokeStyle = '#007aff';
         ctx.fillStyle = 'rgba(0,122,255,.11)';
@@ -610,11 +627,11 @@ export default function Board({
         drag = pan = undefined;
         select();
       },
-      changeColor: (value) =>
+      changeColor: (value, field="color") =>
         doc.transact(() => {
           for (const id of selection) {
             const s = shapes.get(id);
-            if (s) shapes.set(id, { ...s, color: value });
+            if (s) shapes.set(id, { ...s, [field]: value });
           }
         }),
       angle: (n) => {
@@ -960,6 +977,7 @@ export default function Board({
       observer.disconnect();
       cancelAnimationFrame(frame);
       shapes.unobserve(changed);
+      refreshTheme.current = null;
       map.destroy();
       cache.destroy();
       undo.destroy();
@@ -1022,17 +1040,12 @@ export default function Board({
                 </ActionIcon>
               )}
             </FileButton>
-            <input
-              aria-label="画笔颜色"
-              title="颜色"
-              type="color"
-              className={styles.color}
+            <InkMenu compact label={selected?.tool === '文字' ? '文字颜色' : '画笔与描边颜色'}
               value={selected?.color ?? color}
-              onChange={(e) => {
-                setColor(e.target.value);
-                control.current?.changeColor(e.target.value);
-              }}
-            />
+              onChange={next => {
+                setColor(next);
+                control.current?.changeColor(next);
+              }} />
             <span className={styles.line} />
             <Icon name="撤销" action={() => control.current?.undo()}>
               <Undo2 size={17} />
@@ -1111,6 +1124,13 @@ export default function Board({
         )}
         {count === 1 && selected && !readOnly && tool === '选择' && (
           <div className={styles.properties}>
+            {editable && selected.tool !== '连接' && selected.tool !== '时序图' && selected.tool !== '文字' && <>
+              <InkMenu label="填充" value={selected.fillColor ??
+                (selected.tool === '便签' ? '#fff2a8' : selected.tool === '主题' ? selected.color : '#ffffff')}
+                onChange={next => control.current?.changeColor(next, 'fillColor')} />
+              <InkMenu label="文字" value={selected.textColor ?? (selected.tool === '主题' ? '#ffffff' : '#1e3047')}
+                onChange={next => control.current?.changeColor(next, 'textColor')} />
+            </>}
             {editable && (
               <Button variant="subtle" color="gray" size="compact-xs" onClick={() => setEditing(selected)}>
                 {selected.tool === '时序图'

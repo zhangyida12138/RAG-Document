@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActionIcon, Modal } from '@mantine/core';
+import { ActionIcon, Modal, useComputedColorScheme } from '@mantine/core';
 import { Maximize2, PenTool } from 'lucide-react';
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import type * as Y from 'yjs';
@@ -20,6 +20,7 @@ function Preview({
   id: string;
   readOnly: boolean;
 }) {
+  const dark = useComputedColorScheme('light') === 'dark';
   const canvas = useRef<HTMLCanvasElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const [opened, setOpened] = useState(false);
@@ -40,9 +41,9 @@ function Preview({
       const { scale, dx, dy } = fitBoard(shapes.values(), w, h);
       ctx.setTransform(scale * ratio, 0, 0, scale * ratio, dx * ratio, dy * ratio);
       ctx.lineWidth = 2;
-      for (const s of shapes.values()) if (s.tool === '连接') paintLink(ctx, s, (key) => shapes.get(key));
+      for (const s of shapes.values()) if (s.tool === '连接') paintLink(ctx, s, (key) => shapes.get(key), false, dark);
       for (const shape of shapes.values())
-        paint(ctx, shape, shape.tool === '图片' ? cache.get(shape.id) : undefined);
+        paint(ctx, shape, shape.tool === '图片' ? cache.get(shape.id) : undefined, dark);
       setEmpty(!shapes.size);
     }
     const schedule = () => {
@@ -58,7 +59,7 @@ function Preview({
       shapes.unobserve(schedule);
       cancelAnimationFrame(frame);
     };
-  }, [shapes, doc, id]);
+  }, [shapes, doc, id, dark]);
   function open() {
     trigger.current?.focus({ preventScroll: true });
     setOpened(true);
@@ -79,7 +80,7 @@ function Preview({
           borderRadius: 14,
           overflow: 'hidden',
           border: '1px solid #e3e7ed',
-          background: 'radial-gradient(#dce1e9 0.85px,transparent 1px) 0 0/18px 18px #fafbfc',
+          background: 'radial-gradient(var(--app-grid) 0.85px,transparent 1px) 0 0/18px 18px var(--app-workspace)',
           cursor: 'zoom-in',
           userSelect: 'none',
         }}

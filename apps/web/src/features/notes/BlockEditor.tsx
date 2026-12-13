@@ -1,3 +1,6 @@
+import { InkMenu } from './InkMenu.tsx';
+import { HighlightCode } from './HighlightCode.ts';
+import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { resizeView } from './tableResize.ts';
 import { TableTools } from './TableTools.tsx';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -61,6 +64,7 @@ const commands = [
 
 const icons = [Pilcrow, Heading2, List, ListOrdered, ListChecks, Quote, CodeXml, Bold, Italic, Strikethrough];
 function Toolbar({ editor }: { editor: Editor }) {
+  const ink = useEditorState({editor,selector:({editor:e})=>e.getAttributes('textStyle').color ?? '#202938'});
   const active = useEditorState({
     editor,
     selector: ({ editor: e }) => commands.map(([, name]) => e.isActive(name)),
@@ -70,6 +74,9 @@ function Toolbar({ editor }: { editor: Editor }) {
   return (
     <>
       <Group gap={3} className={styles.tools} aria-label="文本格式" role="group">
+        <InkMenu label="正文颜色" compact value={ink}
+          onChange={color => editor.chain().focus().setColor(color).run()}
+          onReset={() => editor.chain().focus().unsetColor().run()} />
         {commands.map(([label, name, run], i) => {
           const Icon = icons[i]!;
           return (
@@ -175,7 +182,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
         ...(doc ? [boardExtension(doc, boards), Collaboration.configure({ document: doc })] : []),
-        StarterKit.configure({ ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
+        TextStyle, Color, HighlightCode, StarterKit.configure({ codeBlock:false, ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
         TaskList,
         TaskItem.configure({ nested: true }),
       ],

@@ -1,3 +1,4 @@
+import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { pack, type Format } from './archives.ts';
 import { importContent } from './importFiles.ts';
 import { layoutExtensions } from './layout.ts';
@@ -12,7 +13,7 @@ import { NOTE_CONTENT_MAX_LENGTH } from '@ragdoc/contracts';
 const extensions = [
   ...layoutExtensions,
   inlineBoard,
-  StarterKit,
+  StarterKit, TextStyle, Color,
   TaskItem.configure({ nested: true }),
   TaskList,
 ];

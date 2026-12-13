@@ -36,20 +36,8 @@
   display: block;
   width: 1px;
   height: 17px;
-  background: #d9dfe8;
+  background: var(--app-surface-border);
   margin: 0 4px;
-}
-.color {
-  width: 27px;
-  height: 27px;
-  padding: 1px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-}
-.color::-webkit-color-swatch {
-  border: 1px solid #0002;
-  border-radius: 50%;
 }
 .surface {
   position: relative;
@@ -123,8 +111,8 @@
   bottom: 64px;
   width: clamp(96px, 18%, 160px);
   height: auto;
-  background: #fffffff2;
-  border: 1px solid #14284920;
+  background: var(--app-workspace);
+  border: 1px solid var(--app-surface-border);
   border-radius: 10px;
   box-shadow: 0 3px 14px #14284912;
   touch-action: none;

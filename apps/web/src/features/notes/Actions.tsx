@@ -1,8 +1,8 @@
 import { AccountPassword } from './AccountPassword.tsx';
-import { Library, KeyRound, LogOut, ArrowLeftRight } from 'lucide-react';
+import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight } from 'lucide-react';
 import { useCan } from './permissions.ts';
 import { ExportPanel } from './ExportPanel.tsx';
-import { ActionIcon, Tabs } from '@mantine/core';
+import { ActionIcon, Tabs, useMantineColorScheme } from '@mantine/core';
 import {
   Search,
   Settings,
@@ -50,6 +50,7 @@ export function Actions({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('reader');
   const [busy, setBusy] = useState(false);
+  const { colorScheme, setColorScheme } = useMantineColorScheme();
   const manage = panel === '管理空间成员';
   const readOnly = !!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader');
   const can = useCan();
@@ -191,6 +192,16 @@ export function Actions({
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
+          <Menu.Label>外观</Menu.Label>
+          {([['light', '白天模式', Sun], ['dark', '夜间模式', Moon], ['auto', '跟随系统', Monitor]] as const)
+            .map(([mode, label, Icon]) => (
+              <Menu.Item key={mode} leftSection={<Icon size={16} />}
+                rightSection={colorScheme === mode ? <Check size={15} /> : null}
+                onClick={() => setColorScheme(mode)}>
+                {label}
+              </Menu.Item>
+            ))}
+          <Menu.Divider />
           <Menu.Label>账号与安全</Menu.Label>
           <Menu.Item leftSection={<KeyRound size={16} />} onClick={() => setPanel('修改密码')}>
             修改密码

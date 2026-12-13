@@ -13,14 +13,14 @@ export function exampleSequence(): SequenceData {
 export function sequenceSize(data: SequenceData) {
   return { w: data.actors.length * 216, h: 140 + data.messages.length * 72 };
 }
-export function drawSequence(c: CanvasRenderingContext2D, data: SequenceData, color: string) {
+export function drawSequence(c: CanvasRenderingContext2D, data: SequenceData, color: string, dark = false) {
   const { w, h } = sequenceSize(data);
   const at = (i: number) => 108 + 216 * i;
-  c.fillStyle = '#ffffff';
+  c.fillStyle = dark ? '#202936' : '#ffffff';
   c.beginPath();
   c.roundRect(0, 0, w, h, 14);
   c.fill();
-  c.strokeStyle = '#dae3ee';
+  c.strokeStyle = dark ? '#465469' : '#dae3ee';
   c.lineWidth = 1;
   c.stroke();
   c.textAlign = 'center';
@@ -38,11 +38,11 @@ export function drawSequence(c: CanvasRenderingContext2D, data: SequenceData, co
     for (const y of [18, h - 60]) {
       c.beginPath();
       c.roundRect(x - 82, y, 164, 42, 9);
-      c.fillStyle = '#f2f7ff';
+      c.fillStyle = dark ? '#29384a' : '#f2f7ff';
       c.fill();
       c.strokeStyle = color;
       c.stroke();
-      c.fillStyle = '#172a45';
+      c.fillStyle = dark ? '#e6edf3' : '#172a45';
       c.font = '600 16px system-ui';
       c.fillText(name, x, y + 21, 148);
     }
@@ -53,7 +53,7 @@ export function drawSequence(c: CanvasRenderingContext2D, data: SequenceData, co
       y = 108 + i * 72,
       self = a === b,
       dir = self ? (from === data.actors.length - 1 ? -1 : 1) : Math.sign(b - a);
-    c.strokeStyle = reply ? '#526982' : color;
+    c.strokeStyle = reply ? (dark ? '#a7bad0' : '#526982') : color;
     c.lineWidth = 2;
     c.beginPath();
     c.moveTo(a, y);
@@ -76,7 +76,7 @@ export function drawSequence(c: CanvasRenderingContext2D, data: SequenceData, co
       c.fillStyle = color;
       c.fill();
     }
-    c.fillStyle = '#24354d';
+    c.fillStyle = dark ? '#e6edf3' : '#24354d';
     c.font = '500 15px system-ui';
     c.fillText(
       i + 1 + '. ' + label,

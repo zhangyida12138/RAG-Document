@@ -19,7 +19,7 @@
     "start": "npm run start --workspace @ragdoc/server",
     "migrate": "npm run migrate --workspace @ragdoc/server",
     "smoke": "npm run smoke --workspace @ragdoc/server",
-    "db:up": "node scripts/local-env.mjs && docker compose up -d --wait mysql && npm run migrate",
+    "db:up": "node scripts/local-env.mjs && docker compose up -d --wait mysql && npm run migrate && node scripts/local-admin.mjs",
     "db:stop": "docker compose stop mysql",
     "local": "npm run db:up && node scripts/local-account.mjs && node scripts/local.mjs",
     "test:mysql": "node --env-file=.env apps/server/test/mysql.integration.ts",

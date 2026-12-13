@@ -3,6 +3,7 @@ import { box, paint, paintLink, type Shape } from './boardModel.ts';
 // Cache content independently of the camera. Panning only composites the bitmap and viewport.
 export function overview(
   el: HTMLCanvasElement,
+  theme: { dark: boolean },
   shapes: Map<string, Shape>,
   image: (id: string) => HTMLImageElement | undefined,
   go: (x: number, y: number) => void,
@@ -45,10 +46,10 @@ export function overview(
     height = 400 / z;
     ink.setTransform(z, 0, 0, z, -left * z, -top * z);
     shapes.forEach((s) => {
-      if (s.tool === '连接') paintLink(ink, s, (id) => shapes.get(id));
+      if (s.tool === '连接') paintLink(ink, s, (id) => shapes.get(id), false, theme.dark);
     });
     shapes.forEach((s) => {
-      if (s.tool !== '连接') paint(ink, s, s.tool === '图片' ? image(s.id) : undefined);
+      if (s.tool !== '连接') paint(ink, s, s.tool === '图片' ? image(s.id) : undefined, theme.dark);
     });
   }
   function navigate(e: PointerEvent) {

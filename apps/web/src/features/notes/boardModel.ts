@@ -27,6 +27,8 @@ export type Shape = Point & {
   w: number;
   h: number;
   color: string;
+  fillColor?: string;
+  textColor?: string;
   points: Point[];
   text: string;
   angle?: number;
@@ -228,6 +230,7 @@ export function paintLink(
   s: Shape,
   get: (id: string) => Shape | undefined,
   selected = false,
+  dark = false,
 ) {
   const pts = path(s, get);
   if (!pts.length) return;
@@ -250,14 +253,14 @@ export function paintLink(
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     const width = Math.min(152, c.measureText(s.text).width + 12);
-    c.fillStyle = '#fafbfc';
+    c.fillStyle = dark ? '#161b22' : '#fafbfc';
     c.fillRect(x - width / 2, y - 11, width, 22);
-    c.fillStyle = '#394965';
+    c.fillStyle = s.textColor ?? (dark ? '#e6edf3' : '#394965');
     c.fillText(s.text, x, y, 140);
   }
   c.restore();
 }
-export function paint(c: CanvasRenderingContext2D, s: Shape, image?: HTMLImageElement) {
+export function paint(c: CanvasRenderingContext2D, s: Shape, image?: HTMLImageElement, dark = false) {
   const { x, y, w, h, tool, color, text } = s;
   if (tool === '连接') return;
   c.save();
@@ -275,7 +278,7 @@ export function paint(c: CanvasRenderingContext2D, s: Shape, image?: HTMLImageEl
     const base = sequenceSize(s.sequence);
     c.translate(x, y);
     c.scale(w / base.w, h / base.h);
-    drawSequence(c, s.sequence, color);
+    drawSequence(c, s.sequence, color, dark);
   } else if (tool === '图片') {
     if (image?.naturalWidth) c.drawImage(image, x, y, w, h);
     else {
@@ -304,22 +307,22 @@ export function paint(c: CanvasRenderingContext2D, s: Shape, image?: HTMLImageEl
       c.closePath();
     } else c.roundRect(b.x, b.y, b.w, b.h, tool === '矩形' ? 0 : tool === '主题' ? 24 : 10);
     if (tool !== '文字') {
-      c.fillStyle = tool === '便签' ? '#fff2a8' : tool === '主题' ? color : '#fff';
-      if (!['矩形', '椭圆'].includes(tool) || text) c.fill();
+      c.fillStyle = s.fillColor ?? (tool === '便签' ? '#fff2a8' : tool === '主题' ? color : '#fff');
+      if (s.fillColor || !['矩形', '椭圆'].includes(tool) || text) c.fill();
       if (tool !== '便签') c.stroke();
     }
     if (text) {
       c.clip();
       const lines = text.split('\n');
       c.font = '16px system-ui';
-      c.fillStyle = tool === '主题' ? '#fff' : tool === '文字' ? color : '#1e3047';
+      c.fillStyle = s.textColor ?? (tool === '主题' ? '#fff' : tool === '文字' ? color : '#1e3047');
       if (tool === '实体') {
         c.fillStyle = color;
         c.fillRect(b.x, b.y, b.w, 36);
         c.fillStyle = '#fff';
         c.font = '600 16px system-ui';
         c.fillText(lines[0]!, b.x + 12, b.y + 24, Math.max(1, b.w - 24));
-        c.fillStyle = '#253957';
+        c.fillStyle = s.textColor ?? '#253957';
         c.font = '14px monospace';
         lines
           .slice(1)

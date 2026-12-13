@@ -5,7 +5,9 @@
  */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: light;
+  --app-workspace: #f6f8fa;
+  --app-grid: #d5dae3;
 
   --app-bg: #f5f5f7;
   --app-fg: #1d1d1f;
@@ -23,8 +25,10 @@
   --app-motion-base: 240ms;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-mantine-color-scheme='dark'] {
+    color-scheme: dark;
+    --app-workspace: #161b22;
+    --app-grid: #343d49;
     --app-bg: #101114;
     --app-fg: #f5f5f7;
     --app-muted: #b4b7c0;
@@ -34,7 +38,6 @@
     --app-glass-border: rgba(234, 243, 239, 0.16);
     --app-focus-ring: 0 0 0 3px rgba(96, 175, 255, 0.55);
     --app-shadow-float: 0 28px 70px -40px rgba(0, 0, 0, 0.8);
-  }
 }
 
 html,

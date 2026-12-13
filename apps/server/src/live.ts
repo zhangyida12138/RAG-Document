@@ -1,3 +1,4 @@
+import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
 import { audienceJoins, canRead, role } from './store/visibility.ts';
 import { logFailure } from './http/log.ts';
@@ -69,7 +70,7 @@ const schema = getSchema([
   columns,
   column,
   inlineBoard,
-  StarterKit,
+  StarterKit, TextStyle, Color,
   TaskList,
   TaskItem.configure({ nested: true }),
 ]);
