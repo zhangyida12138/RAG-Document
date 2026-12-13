@@ -1,7 +1,9 @@
 import { NOTE_MAX_DEPTH } from '@ragdoc/contracts';
 import { NoteTreeInvalidError, type MoveNoteInput, type NoteRecord } from './types.ts';
 
-function compareSiblings(a: NoteRecord, b: NoteRecord): number {
+export type TreeEntry = Pick<NoteRecord, 'id' | 'parentId' | 'sortOrder' | 'createdAt' | 'archivedAt'>;
+
+function compareSiblings(a: TreeEntry, b: TreeEntry): number {
   if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
   const byCreated = a.createdAt.getTime() - b.createdAt.getTime();
   if (byCreated !== 0) return byCreated;
@@ -14,7 +16,7 @@ function clampIndex(index: number, length: number): number {
   return Math.min(Math.max(Math.trunc(index), 0), length);
 }
 
-export function planMove(rows: NoteRecord[], input: MoveNoteInput) {
+export function planMove(rows: TreeEntry[], input: MoveNoteInput) {
   // byId 含归档行：用来识别「父级已归档」与脏数据断链；live 才是可参与排序的行
   const byId = new Map(rows.map((row) => [row.id, row]));
   const live = rows.filter((row) => row.archivedAt === null);
@@ -38,7 +40,7 @@ export function planMove(rows: NoteRecord[], input: MoveNoteInput) {
       throw new NoteTreeInvalidError('cycle', '不能把文档移动到自身之下');
     }
     const seen = new Set<string>([parent.id]);
-    let cursor: NoteRecord = parent;
+    let cursor: TreeEntry = parent;
     while (cursor.parentId !== null) {
       if (cursor.parentId === note.id) {
         throw new NoteTreeInvalidError('cycle', '不能把文档移动到自己的子文档之下');
@@ -71,7 +73,7 @@ export function planMove(rows: NoteRecord[], input: MoveNoteInput) {
   }
 
   const previousParentId = note.parentId;
-  const siblingsOf = (parentId: string | null): NoteRecord[] =>
+  const siblingsOf = (parentId: string | null): TreeEntry[] =>
     live.filter((row) => row.parentId === parentId).sort(compareSiblings);
 
   // index 语义：相对「已摘除自身」的目标子列表，越界一律 clamp

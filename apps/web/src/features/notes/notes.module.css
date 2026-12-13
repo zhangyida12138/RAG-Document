@@ -39,7 +39,7 @@
 .branch {
   display: grid;
   align-items: center;
-  grid-template-columns: 20px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr) 22px;
   padding-left: calc(var(--row-depth, 0) * 14px);
 }
 
@@ -186,5 +186,38 @@
 
   .titleInput.titleInput {
     font-size: 28px;
+  }
+}
+
+@media (hover: hover) {
+  .branch:not(:hover):not(:focus-within) .more:not([aria-expanded='true']) {
+    opacity: 0;
+  }
+}
+
+.editor[data-board] {
+  padding: 4px 16px 14px;
+  overflow: hidden;
+}
+.editor[data-board] .editorInner {
+  height: 100%;
+  min-height: 0;
+}
+.editor[data-board] .editorSurface {
+  padding: 0;
+  min-height: 0;
+}
+.editor[data-board] .titleInput {
+  font-size: 22px;
+}
+.editor[data-board] .editorSurface > :global(.mantine-TextInput-root) {
+  margin-top: 4px !important;
+}
+@media (max-width: 640px) {
+  .editor[data-board] {
+    padding: 0 6px 6px;
+  }
+  .editor[data-board] .titleInput {
+    font-size: 18px;
   }
 }

@@ -1,3 +1,8 @@
+import { unpackArchive } from './routes/unpack.ts';
+import { library } from './routes/library.ts';
+import { changePassword } from './routes/auth.ts';
+import { logFailure } from './http/log.ts';
+import { changeNode } from './routes/nodes.ts';
 import { admin } from './routes/admin.ts';
 import { spaces } from './routes/spaces.ts';
 import { team } from './routes/team.ts';
@@ -10,7 +15,7 @@ import { attachLive } from './live.ts';
 
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
-import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, ERROR_CODES } from '@ragdoc/contracts';
+import { CSRF_COOKIE_NAME, CSRF_HEADER_NAME } from '@ragdoc/contracts';
 import type { AppConfig } from './config.ts';
 import { loadConfig } from './config.ts';
 import { parseCookieHeader } from './http/cookies.ts';
@@ -55,6 +60,9 @@ export type CreatedApp = {
 };
 
 const ROUTES: readonly Route[] = [
+  { method: 'POST', pathname: '/api/import/unpack', handler: unpackArchive },
+  { method: 'POST', pathname: '/api/auth/password', handler: changePassword },
+  ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/library', handler: library })),
   ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/admin', handler: admin })),
   ...['/api/spaces', '/api/spaces/:id'].flatMap((pathname) =>
     ['GET', 'POST'].map((method) => ({ method, pathname, handler: spaces })),
@@ -62,6 +70,7 @@ const ROUTES: readonly Route[] = [
   ...['/api/devices', '/api/trash', '/api/notes/:id/members'].flatMap((pathname) =>
     ['GET', 'POST'].map((method) => ({ method, pathname, handler: team })),
   ),
+  { method: 'POST', pathname: '/api/nodes', handler: changeNode },
   { method: 'DELETE', pathname: '/api/notes/:id', handler: handleDeleteNote },
   { method: 'GET', pathname: '/api/health', handler: handleHealth },
   { method: 'GET', pathname: '/api/auth/csrf', handler: handleCsrfToken },
@@ -129,6 +138,8 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
   const router = createRouter(ROUTES);
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    let context: RequestContext | undefined;
+    let route = 'unmatched';
     try {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       const method = (req.method ?? 'GET').toUpperCase();
@@ -156,14 +167,18 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
         stores,
         limiter,
       };
+      context = ctx;
+      route = method + ' ' + match.handler.name;
       await match.handler(ctx);
     } catch (error) {
-      if (error instanceof HttpError) {
-        sendError(res, error);
+      const failure = error instanceof HttpError ? error : errors.internal();
+      const requestId = logFailure(error, route, failure.status, context?.actor);
+      if (res.headersSent) {
+        res.end();
         return;
       }
-      console.error('[server] 未处理异常', error);
-      sendError(res, new HttpError(500, ERROR_CODES.internal, '服务器内部错误'));
+      res.setHeader('x-request-id', requestId);
+      sendError(res, failure);
     }
   }
 

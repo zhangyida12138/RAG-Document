@@ -1,3 +1,5 @@
+import { audienceJoins, canRead, canManage, role } from '../store/visibility.ts';
+import { policy, check } from '../security/access.ts';
 /**
  * 笔记（文档）REST：列表、新建、读取、保存、树移动。
  *
@@ -33,6 +35,22 @@ export type NoteResponse = {
 /** 只接受标准 uuid；非法 id 直接按「不存在」处理，避免把非法文本透传给数据库。 */
 const NOTE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function containsBoard(content: string | undefined) {
+  if (content === 'ragdoc:canvas:1') return true;
+  const prefix = 'ragdoc:tiptap:1\n';
+  if (!content?.startsWith(prefix)) return false;
+  let found = false;
+  try {
+    JSON.parse(content.slice(prefix.length), (key, value: unknown) => {
+      if (key === 'type' && value === 'inlineBoard') found = true;
+      return value;
+    });
+  } catch {
+    /* malformed legacy rich documents are rendered as plain text */
+  }
+  return found;
+}
+
 function noteNotFound(): HttpError {
   return new HttpError(404, ERROR_CODES.noteNotFound, '文档不存在');
 }
@@ -49,6 +67,7 @@ function toNoteDto(note: NoteRecord): NoteDto {
   return {
     id: note.id,
     ownerId: note.ownerId,
+    ...(note.name ? { name: note.name } : {}),
     title: note.title,
     content: note.content,
     parentId: note.parentId,
@@ -73,17 +92,20 @@ function toNoteSummary(note: NoteRecord): NoteSummary {
 /** GET /api/notes：本人未归档文档，按 sort_order（同级）升序。 */
 export async function handleListNotes(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  check(await policy(ctx, user.id), 'read');
   if (ctx.stores.mysql) {
     const [notes] = await ctx.stores.mysql.execute(
-      `SELECT n.id,n.title,(n.content='ragdoc:canvas:1') AS board,
-      IF(n.owner_id=? OR sm.user_id IS NOT NULL,n.parent_id,NULL) AS parentId, n.sort_order AS sortOrder,
-      n.created_at AS createdAt,n.updated_at AS updatedAt,COALESCE(sm.access_role,m.access_role) AS sharedRole,sn.space_id AS spaceId
-      FROM notes n LEFT JOIN note_shares m ON m.note_id=n.id AND m.user_id=?
-      LEFT JOIN space_notes sn ON sn.note_id=n.id
-      LEFT JOIN space_members sm ON sm.space_id=sn.space_id AND sm.user_id=?
-      WHERE (n.owner_id=? OR m.user_id IS NOT NULL OR sm.user_id IS NOT NULL) AND n.archived_at IS NULL AND sn.space_id <=> ?
-      ORDER BY m.access_role IS NOT NULL,n.sort_order,n.created_at,n.id`,
-      [user.id, user.id, user.id, user.id, ctx.url.searchParams.get('space')],
+      `SELECT k.id,k.name,COALESCE(n.title,k.name) AS title,k.note_id IS NULL AS folder,
+      pub.visible,pub.published,${canManage} AS mine,(n.content='ragdoc:canvas:1') AS board,
+      IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
+      k.created_at AS createdAt,COALESCE(n.updated_at,k.created_at) AS updatedAt,
+      COALESCE(sm.access_role,m.access_role) AS sharedRole,k.space_id AS spaceId
+      FROM knowledge_nodes k LEFT JOIN notes n ON n.id=k.note_id
+      JOIN users v ON v.id=? ${audienceJoins}
+      WHERE ${canRead}
+      AND k.archived_at IS NULL AND n.archived_at IS NULL AND k.space_id <=> ?
+      ORDER BY m.access_role IS NOT NULL,k.sort_order,k.created_at,k.id`,
+      [user.id, ctx.url.searchParams.get('space')],
     );
     return sendJson(ctx.res, 200, { notes });
   }
@@ -95,25 +117,49 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
 /** POST /api/notes：允许空 body，标题缺省「无标题文档」。 */
 export async function handleCreateNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  const access = await policy(ctx, user.id);
+  check(access, 'read', 'create');
   const payload = await readJsonBody(ctx.req, NOTE_BODY_LIMIT_BYTES);
   const validation = validateCreateNote(payload);
   if (!validation.ok) {
     throw errors.validation('文档校验未通过', validation.errors);
   }
 
+  if (access.denied.includes('board') && containsBoard(validation.value.content)) check(access, 'board');
+  if (
+    ctx.url.searchParams.has('import') ||
+    (validation.value.content && validation.value.content !== 'ragdoc:canvas:1')
+  )
+    check(access, 'import');
   const spaceId = ctx.url.searchParams.get('space');
   if (spaceId && !ctx.stores.mysql) throw errors.notFound('空间');
-  const note = await ctx.stores.notes.createNote({
-    spaceId,
-    ownerId: user.id,
-    title: validation.value.title,
-    content: validation.value.content,
-    createdAt: new Date(ctx.now),
-  });
+  const parentId = (payload as { parentId?: unknown } | null)?.parentId ?? null;
+  if (
+    parentId !== null &&
+    (!ctx.stores.mysql || typeof parentId !== 'string' || !NOTE_ID_PATTERN.test(parentId))
+  )
+    throw errors.validation('上级节点无效', []);
+  const note = await ctx.stores.notes
+    .createNote({
+      parentId,
+      spaceId,
+      ownerId: user.id,
+      title: validation.value.title,
+      content: validation.value.content,
+      createdAt: new Date(ctx.now),
+    })
+    .catch((error: unknown) => {
+      if (error instanceof NoteTreeInvalidError)
+        throw new HttpError(400, ERROR_CODES.noteTreeInvalid, error.message);
+      throw error;
+    });
   const body = {
     note: {
       ...toNoteDto(note),
       live: Boolean(ctx.stores.mysql),
+      mine: true,
+      visible: true,
+      published: false,
       role: note.ownerId === user.id ? 'owner' : 'editor',
       spaceId,
     },
@@ -127,6 +173,7 @@ export async function handleCreateNote(ctx: RequestContext): Promise<void> {
  */
 export async function handleDeleteNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  check(await policy(ctx, user.id), 'read', 'archive');
   const id = readNoteId(ctx);
   const note = await ctx.stores.notes.archiveNote({
     ownerId: user.id,
@@ -142,20 +189,24 @@ export async function handleDeleteNote(ctx: RequestContext): Promise<void> {
 /** GET /api/notes/:id */
 export async function handleGetNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  check(
+    await policy(ctx, user.id),
+    'read',
+    ...(ctx.url.searchParams.has('export') ? ['export' as const] : []),
+  );
   const id = readNoteId(ctx);
   if (ctx.stores.mysql) {
     const [rows] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
-      `SELECT n.id,n.title,n.owner_id AS ownerId,
-      IF(n.owner_id=? OR sm.user_id IS NOT NULL,n.parent_id,NULL) AS parentId,n.sort_order AS sortOrder,
+      `SELECT n.id,k.name,n.title,n.owner_id AS ownerId,
+      IF(n.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
       n.created_at AS createdAt,n.updated_at AS updatedAt,n.archived_at AS archivedAt,
       n.content,n.archived_at IS NULL AS live,states.revision,
-      COALESCE(sm.access_role,m.access_role,'owner') AS role,sn.space_id AS spaceId FROM notes n
-      LEFT JOIN note_shares m ON m.note_id=n.id AND m.user_id=?
-      LEFT JOIN space_notes sn ON sn.note_id=n.id
-      LEFT JOIN space_members sm ON sm.space_id=sn.space_id AND sm.user_id=?
+      pub.visible,pub.published,${canManage} AS mine,${role} AS role,k.space_id AS spaceId
+      FROM notes n JOIN knowledge_nodes k ON k.note_id=n.id JOIN users v ON v.id=?
+      ${audienceJoins}
       LEFT JOIN note_states states ON states.note_id=n.id
-      WHERE n.id=? AND (n.owner_id=? OR ((m.user_id IS NOT NULL OR sm.user_id IS NOT NULL) AND n.archived_at IS NULL))`,
-      [user.id, user.id, user.id, id, user.id],
+      WHERE n.id=? AND ${canRead} AND (n.owner_id=v.id OR n.archived_at IS NULL)`,
+      [user.id, id],
     );
     if (!rows[0]) throw noteNotFound();
     return sendJson(ctx.res, 200, { note: rows[0] });
@@ -171,6 +222,8 @@ export async function handleGetNote(ctx: RequestContext): Promise<void> {
 /** PATCH /api/notes/:id：body 至少包含 title 或 content，缺省字段保持不变。 */
 export async function handleUpdateNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  const access = await policy(ctx, user.id);
+  check(access, 'read', 'edit');
   const id = readNoteId(ctx);
   const payload = await readJsonBody(ctx.req, NOTE_BODY_LIMIT_BYTES);
   const validation = validateUpdateNote(payload);
@@ -178,6 +231,7 @@ export async function handleUpdateNote(ctx: RequestContext): Promise<void> {
     throw errors.validation('文档保存校验未通过', validation.errors);
   }
 
+  if (access.denied.includes('board') && containsBoard(validation.value.content)) check(access, 'board');
   const note = await ctx.stores.notes.updateNote({
     ownerId: user.id,
     id,
@@ -201,6 +255,7 @@ export async function handleUpdateNote(ctx: RequestContext): Promise<void> {
  */
 export async function handleMoveNote(ctx: RequestContext): Promise<void> {
   const { user } = await requireSession(ctx);
+  check(await policy(ctx, user.id), 'read', 'move');
   const id = readNoteId(ctx);
   const payload = await readJsonBody(ctx.req, NOTE_BODY_LIMIT_BYTES);
   const validation = validateMoveNote(payload);

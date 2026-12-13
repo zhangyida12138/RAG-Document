@@ -36,6 +36,7 @@ export const ERROR_CODES = {
   emailTaken: 'EMAIL_TAKEN',
   invalidCredentials: 'INVALID_CREDENTIALS',
   unauthenticated: 'UNAUTHENTICATED',
+  forbidden: 'FORBIDDEN',
   accountDisabled: 'ACCOUNT_DISABLED',
   originNotAllowed: 'ORIGIN_NOT_ALLOWED',
   csrfInvalid: 'CSRF_INVALID',
@@ -85,15 +86,14 @@ export type CsrfResponse = {
 
 export type ApiErrorBody = {
   error: {
+    requestId?: string;
     code: ErrorCode;
     message: string;
     details?: FieldError[];
   };
 };
 
-export type ValidationResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; errors: FieldError[] };
+export type ValidationResult<T> = { ok: true; value: T } | { ok: false; errors: FieldError[] };
 
 /** 邮箱统一按「去首尾空白 + 小写」存储与比较。 */
 export function normalizeEmail(raw: string): string {
@@ -193,7 +193,11 @@ export function validateLogin(payload: unknown): ValidationResult<LoginRequest> 
 
 /** 对外的笔记（文档）视图，时间统一为 ISO 字符串。 */
 export type NoteRecord = {
-  revision?:number;
+  mine?: boolean;
+  visible?: boolean;
+  published?: boolean;
+  name?: string;
+  revision?: number;
   spaceId?: string | null;
   live?: boolean;
   role?: 'reader' | 'editor' | 'owner';
@@ -212,6 +216,11 @@ export type NoteRecord = {
 
 /** 列表只给文档树需要的字段，不带正文。 */
 export type NoteSummary = {
+  mine?: boolean;
+  visible?: boolean;
+  published?: boolean;
+  name?: string;
+  folder?: boolean;
   board?: boolean;
   sharedRole?: 'reader' | 'editor' | null;
   spaceId?: string | null;
@@ -228,6 +237,7 @@ export type NoteSummary = {
 
 /** 新建的入参：校验后标题与正文都已补齐缺省值。 */
 export type CreateNoteRequest = {
+  parentId?: string | null;
   title: string;
   content: string;
 };
@@ -241,7 +251,11 @@ export type UpdateNoteRequest = {
 const NOTE_FIELD_LABELS: Record<string, string> = { title: '标题', content: '正文' };
 
 /** 字段存在就必须是字符串；缺省或 null 视为未提供，避免静默丢掉类型错误。 */
-function readNoteField(source: Record<string, unknown>, key: string, errors: FieldError[]): string | undefined {
+function readNoteField(
+  source: Record<string, unknown>,
+  key: string,
+  errors: FieldError[],
+): string | undefined {
   const value = source[key];
   if (value === undefined || value === null) return undefined;
   if (typeof value !== 'string') {
@@ -369,4 +383,81 @@ export function validateMoveNote(payload: unknown): ValidationResult<MoveNoteReq
     return { ok: false, errors };
   }
   return { ok: true, value: { parentId, index } };
+}
+
+export const permissionLabels = {
+  read: '查看文档与画板',
+  create: '新建文档与画板',
+  edit: '编辑标题与正文',
+  board: '创建与编辑画板',
+  folders: '创建知识库与目录',
+  rename: '重命名节点',
+  move: '移动与排序',
+  archive: '移入回收站',
+  restore: '查看回收站与恢复',
+  purge: '永久删除回收站项目',
+  publish: '发布与可见范围',
+  share: '共享文档',
+  space: '创建团队空间',
+  join: '加入团队空间',
+  members: '管理成员与邀请',
+  import: '导入 Markdown',
+  export: '导出文档与画板',
+} as const;
+export type Permission = keyof typeof permissionLabels;
+export type AccessPolicy = { admin: boolean; denied: Permission[] };
+export type ManagedUser = AccessPolicy & {
+  id: string;
+  name: string;
+  email: string;
+  status: 'active' | 'disabled';
+  protected: boolean;
+};
+export type ManagedArticle = {
+  id: string;
+  name: string;
+  title: string;
+  email: string;
+  archived: boolean;
+  board: boolean;
+};
+
+export const blockTypes = [
+  'paragraph',
+  'heading',
+  'codeBlock',
+  'blockquote',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'taskList',
+  'taskItem',
+  'horizontalRule',
+  'inlineBoard',
+  'columns',
+  'column',
+  'table',
+  'tableRow',
+  'tableHeader',
+  'tableCell',
+];
+
+export type SequenceData = {
+  actors: string[];
+  messages: { from: number; to: number; label: string; reply: boolean }[];
+};
+export function validSequence(data: unknown): data is SequenceData {
+  if (!data || typeof data !== 'object') return false;
+  const { actors, messages } = data as SequenceData;
+  const name = (s: unknown, max: number) => typeof s === 'string' && !!s.trim() && s.length <= max;
+  if (!Array.isArray(actors) || actors.length < 2 || actors.length > 16 || !actors.every((a) => name(a, 24)))
+    return false;
+  const actor = (n: number) => Number.isInteger(n) && n >= 0 && n < actors.length;
+  return (
+    Array.isArray(messages) &&
+    messages.length <= 100 &&
+    messages.every(
+      (m) => m && actor(m.from) && actor(m.to) && name(m.label, 80) && typeof m.reply === 'boolean',
+    )
+  );
 }

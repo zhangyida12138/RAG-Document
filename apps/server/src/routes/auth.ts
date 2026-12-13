@@ -69,7 +69,9 @@ function csrfCookieOptions(config: AppConfig): CookieOptions {
 }
 
 /** 停用账号的会话无效；仅在快照足够旧时更新 last_used_at。 */
-export async function requireSession(ctx: RequestContext): Promise<{ user: UserRecord; session: SessionRecord }> {
+export async function requireSession(
+  ctx: RequestContext,
+): Promise<{ user: UserRecord; session: SessionRecord }> {
   const token = ctx.cookies[SESSION_COOKIE_NAME];
   if (typeof token !== 'string' || token.length === 0) {
     throw errors.unauthenticated();
@@ -83,6 +85,7 @@ export async function requireSession(ctx: RequestContext): Promise<{ user: UserR
   if (user === undefined || user.status !== 'active') {
     throw errors.unauthenticated();
   }
+  ctx.actor = user.id;
   if (ctx.now - session.lastUsedAt.getTime() > LAST_USED_REFRESH_MS) {
     const touchedAt = new Date(ctx.now);
     await ctx.stores.sessions.touchLastUsed(session.id, touchedAt);
@@ -241,12 +244,17 @@ export async function handleLogin(ctx: RequestContext): Promise<void> {
 export async function handleLogout(ctx: RequestContext): Promise<void> {
   const { session } = await requireSession(ctx);
   await ctx.stores.sessions.revoke(session.id, new Date(ctx.now));
-  sendJson(ctx.res, 200, { ok: true }, {
-    'set-cookie': [
-      serializeExpiredCookie(SESSION_COOKIE_NAME, sessionCookieOptions(ctx.config)),
-      serializeExpiredCookie(CSRF_COOKIE_NAME, csrfCookieOptions(ctx.config)),
-    ],
-  });
+  sendJson(
+    ctx.res,
+    200,
+    { ok: true },
+    {
+      'set-cookie': [
+        serializeExpiredCookie(SESSION_COOKIE_NAME, sessionCookieOptions(ctx.config)),
+        serializeExpiredCookie(CSRF_COOKIE_NAME, csrfCookieOptions(ctx.config)),
+      ],
+    },
+  );
 }
 
 /** GET /api/auth/session */
@@ -265,3 +273,47 @@ export async function handleGetSession(ctx: RequestContext): Promise<void> {
 }
 
 export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, SESSION_COOKIE_NAME };
+
+export async function changePassword(ctx: RequestContext) {
+  const { user, session } = await requireSession(ctx);
+  const db = ctx.stores.mysql;
+  if (!db) throw errors.notFound('账号设置');
+  const limit = ctx.limiter.consume(
+    'change-password:' + user.id,
+    { limit: 8, windowMs: 15 * 60000 },
+    ctx.now,
+  );
+  if (!limit.allowed) throw errors.rateLimited(limit.retryAfterSeconds);
+  const data = await readJsonBody(ctx.req, 4096);
+  if (!data || typeof data !== 'object') throw errors.validation('请填写完整信息', []);
+  const { current, password } = data as Record<string, unknown>;
+  if (
+    typeof current !== 'string' ||
+    typeof password !== 'string' ||
+    !validateRegister({ email: user.email, password }).ok ||
+    password === current
+  )
+    throw errors.validation('请使用与当前密码不同的 10 至 200 位密码', []);
+  if (!(await verifyPassword(current, user.passwordHash))) throw errors.validation('当前密码不正确', []);
+  const hash = await hashPassword(password);
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [result] = await conn.execute<import('mysql2/promise').ResultSetHeader>(
+      "UPDATE users SET password_hash=?,updated_at=UTC_TIMESTAMP(3) WHERE id=? AND password_hash=? AND status='active'",
+      [hash, user.id, user.passwordHash],
+    );
+    if (!result.affectedRows) throw errors.unauthenticated();
+    await conn.execute(
+      'UPDATE sessions SET revoked_at=UTC_TIMESTAMP(3) WHERE user_id=? AND id<>? AND revoked_at IS NULL',
+      [user.id, session.id],
+    );
+    await conn.commit();
+  } catch (e) {
+    await conn.rollback();
+    throw e;
+  } finally {
+    conn.release();
+  }
+  sendJson(ctx.res, 200, { ok: true });
+}

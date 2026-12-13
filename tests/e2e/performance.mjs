@@ -75,7 +75,7 @@ try {
   assert(result.content.includes('字'.repeat(55)));
   console.log('100k characters, insert to next rAF (50 samples) P95 ms', p95(times));
   await p.goto(origin + '/#' + board.id);
-  const canvas = p.locator('canvas');
+  const canvas = p.locator('canvas[aria-label="协作画板"]');
   await canvas.waitFor();
   await p.getByRole('button', { name: '平移', exact: true }).click();
   const box = await canvas.boundingBox();

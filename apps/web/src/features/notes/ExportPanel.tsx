@@ -1,25 +1,30 @@
+import type { Format } from './archives.ts';
 import { useState } from 'react';
-import { Alert, Button, Checkbox, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, NativeSelect, Button, Checkbox, Group, Stack, Text, TextInput } from '@mantine/core';
 import type { UseDocumentResult } from './useDocument.ts';
 import { settleChanges } from './live.ts';
 
 export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
-  const notes = doc.notes.filter((n) => !n.board);
+  const notes = doc.notes.filter((n) => !n.board && !n.folder);
   const board = doc.notes.find((n) => n.id === doc.activeId && n.board);
   const [ids, setIds] = useState(() => notes.filter((n) => n.id === doc.activeId).map((n) => n.id));
+  const [format, setFormat] = useState<Format>('auto');
+  const kind = format === 'auto' ? (ids.length > 1 ? 'zip' : 'md') : format;
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const visible = notes.filter((n) => n.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const visible = notes.filter((n) =>
+    ((n.name ?? '') + ' ' + n.title).toLowerCase().includes(query.trim().toLowerCase()),
+  );
   const count = visible.filter((n) => ids.includes(n.id)).length;
-  const byId = new Map(notes.map((n) => [n.id, n]));
+  const byId = new Map(doc.notes.map((n) => [n.id, n]));
   function path(note: (typeof notes)[number]) {
-    const names = [note.title];
+    const names = [note.name ?? note.title];
     let parent = note.parentId;
     while (parent && names.length < 10) {
       const item = byId.get(parent);
       if (!item) break;
-      names.unshift(item.title);
+      names.unshift(item.name ?? item.title);
       parent = item.parentId;
     }
     return names.join(' / ');
@@ -30,7 +35,7 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
     try {
       if (!(await doc.saveNow()) || !(await settleChanges())) throw Error('仍有内容未保存，请稍后重试');
       const { downloadDocuments } = await import('./markdown.ts');
-      await downloadDocuments(ids);
+      await downloadDocuments(ids, format);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -50,7 +55,7 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
             }
             const a = document.createElement('a');
             a.href = canvas.toDataURL();
-            a.download = board.title + '.png';
+            a.download = (board.name ?? board.title) + '.png';
             a.click();
           }}
         >
@@ -99,8 +104,28 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
               </Text>
             )}
           </Stack>
+          <NativeSelect
+            label="打包格式"
+            value={format}
+            disabled={busy}
+            onChange={(e) => setFormat(e.currentTarget.value as Format)}
+            data={[
+              { value: 'auto', label: '自动 · 单篇 Markdown，多篇 ZIP' },
+              { value: 'zip', label: 'ZIP · 压缩包' },
+              { value: 'tar.gz', label: 'TAR.GZ · 压缩包' },
+              { value: 'tar', label: 'TAR · 仅打包，不压缩' },
+              { value: 'md', label: 'Markdown · 单个文件，免解压' },
+            ]}
+            description={
+              kind === 'md' && ids.length > 1
+                ? '按勾选顺序合并，文档之间用分隔线区分。'
+                : kind === 'md'
+                  ? '直接下载 .md 文件。'
+                  : '每篇文档保留为独立的 .md 文件。'
+            }
+          />
           <Button disabled={!ids.length} loading={busy} onClick={download}>
-            {ids.length > 1 ? '导出 ZIP' : '导出 Markdown'}
+            {kind === 'md' ? '导出 Markdown' : '导出 ' + kind.toUpperCase()}
           </Button>
         </>
       ) : (

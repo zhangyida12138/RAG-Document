@@ -6,14 +6,19 @@
   "dependencies": {
     "@ragdoc/contracts": "*",
     "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-table": "^3.35.2",
     "@tiptap/extension-task-item": "^3.35.2",
     "@tiptap/extension-task-list": "^3.35.2",
     "@tiptap/starter-kit": "^3.35.2",
     "@tiptap/y-tiptap": "^3.3.2",
+    "@types/tar-stream": "^3.1.5",
     "@types/ws": "^8.18.2",
+    "@types/yauzl": "^3.4.0",
     "mysql2": "^3.26.6",
     "pg": "^8.13.1",
+    "tar-stream": "^2.2.0",
     "ws": "^8.23.2",
+    "yauzl": "^3.4.0",
     "yjs": "^13.6.33"
   },
   "devDependencies": {

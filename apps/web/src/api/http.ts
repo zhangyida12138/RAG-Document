@@ -71,15 +71,19 @@ function toApiError(response: Response, payload: unknown): ApiError {
   if (isApiErrorBody(payload)) {
     return new ApiError({
       code: payload.error.code,
-      message: payload.error.message,
+      message:
+        response.status >= 500
+          ? '服务暂时不可用，请稍后重试' +
+            (payload.error.requestId ? '（编号 ' + payload.error.requestId + '）' : '')
+          : payload.error.message,
       status: response.status,
-      details: payload.error.details ?? [],
+      details: response.status >= 500 ? [] : (payload.error.details ?? []),
       retryAfterSeconds,
     });
   }
   return new ApiError({
     code: 'INTERNAL_ERROR',
-    message: `请求失败（HTTP ${response.status}）`,
+    message: '操作暂时无法完成，请稍后重试',
     status: response.status,
     retryAfterSeconds,
   });
@@ -99,12 +103,14 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
     credentials: 'include',
     headers: {
       accept: 'application/json',
-      ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      ...(body === undefined
+        ? {}
+        : { 'content-type': body instanceof Blob ? 'application/octet-stream' : 'application/json' }),
       ...headers,
     },
   };
   if (body !== undefined) {
-    init.body = JSON.stringify(body);
+    init.body = body instanceof Blob ? body : JSON.stringify(body);
   }
 
   let response: Response;

@@ -45,6 +45,7 @@ export type CreateSessionInput = {
 };
 
 export type NoteRecord = {
+  name?: string;
   id: string;
   ownerId: string;
   title: string;
@@ -59,6 +60,7 @@ export type NoteRecord = {
 };
 
 export type CreateNoteInput = {
+  parentId?: string | null;
   spaceId?: string | null;
   ownerId: string;
   title: string;

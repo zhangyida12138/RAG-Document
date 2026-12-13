@@ -1,3 +1,5 @@
+import { audienceJoins, canRead, canManage } from '../store/visibility.ts';
+import { policy, check } from '../security/access.ts';
 import type { RowDataPacket } from 'mysql2/promise';
 import type { RequestContext } from '../http/context.ts';
 import { readJsonBody, sendJson } from '../http/json.ts';
@@ -28,15 +30,75 @@ export async function team(ctx: RequestContext) {
     );
     return sendJson(ctx.res, 200, { devices });
   }
+  const access = await policy(ctx, user.id);
+  check(
+    access,
+    'read',
+    ctx.url.pathname === '/api/trash' ? 'restore' : operation === 'archive' ? 'archive' : 'share',
+  );
   if (ctx.url.pathname === '/api/trash') {
-    if (ctx.method === 'POST' && typeof id === 'string') {
-      await db.execute('UPDATE notes SET archived_at=NULL WHERE owner_id=? AND id=?', [user.id, id]);
+    const scope = `FROM knowledge_nodes k JOIN users v ON v.id=? LEFT JOIN notes n ON n.id=k.note_id
+      ${audienceJoins} LEFT JOIN spaces sp ON sp.id=k.space_id
+      WHERE ${canRead} AND (k.owner_id=v.id OR ${canManage}) AND COALESCE(k.archived_at,n.archived_at) IS NOT NULL`;
+    if (ctx.method === 'POST') {
+      const { ids = [id], operation: op = 'restore' } = data as Record<string, unknown>;
+      if (
+        !Array.isArray(ids) ||
+        !ids.length ||
+        ids.length > 50 ||
+        ids.some((x) => typeof x !== 'string' || x.length !== 36) ||
+        new Set(ids).size !== ids.length ||
+        !['restore', 'purge'].includes(String(op)) ||
+        typeof op !== 'string'
+      )
+        throw errors.validation('请选择 1 至 50 项', []);
+      const purge = op === 'purge';
+      if (purge) check(access, 'archive', 'purge');
+      const marks = ids.map(() => '?').join(',');
+      const tx = await db.getConnection();
+      try {
+        await tx.beginTransaction();
+        const [rows] = await tx.execute<RowDataPacket[]>(
+          `SELECT k.id,k.note_id ${scope} AND k.id IN (${marks}) ${purge ? 'AND k.owner_id=v.id' : ''} FOR UPDATE`,
+          [user.id, ...ids],
+        );
+        if (rows.length !== ids.length) throw errors.notFound('回收站项目');
+        if (purge) {
+          // Removing a parent can otherwise expose descendants outside a private folder.
+          const [remaining] = await tx.execute<RowDataPacket[]>(
+            `SELECT id FROM knowledge_nodes WHERE parent_id IN (${marks}) AND id NOT IN (${marks}) LIMIT 1 FOR UPDATE`,
+            [...ids, ...ids],
+          );
+          if (remaining.length)
+            throw errors.validation('仍有下级内容，请先恢复并移出下级内容，或同时选择已回收的下级项目。', []);
+        }
+        for (const row of rows) {
+          const table = row.note_id ? 'notes' : 'knowledge_nodes';
+          await tx.execute(
+            (purge ? 'DELETE FROM ' + table : 'UPDATE ' + table + ' SET archived_at=NULL') +
+              ' WHERE id=? AND archived_at IS NOT NULL',
+            [row.note_id ?? row.id],
+          );
+        }
+        await tx.commit();
+      } catch (e) {
+        await tx.rollback();
+        throw e;
+      } finally {
+        tx.release();
+      }
     }
     const [notes] = await db.execute(
-      'SELECT id,title FROM notes WHERE owner_id=? AND archived_at IS NOT NULL ORDER BY archived_at DESC',
+      `SELECT k.id,k.name AS title,sp.name AS space,
+      IF(k.note_id IS NULL,'目录',IF(n.content='ragdoc:canvas:1','画板','文档')) AS kind,
+      COALESCE(k.archived_at,n.archived_at) AS archivedAt,k.owner_id=v.id AS owned
+      ${scope} ORDER BY archivedAt DESC,k.id`,
       [user.id],
     );
-    return sendJson(ctx.res, 200, { notes });
+    return sendJson(ctx.res, 200, {
+      notes,
+      canPurge: !access.denied.includes('archive') && !access.denied.includes('purge'),
+    });
   }
   const noteId = ctx.params['id']!;
   if (operation === 'archive') {

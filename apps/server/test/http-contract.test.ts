@@ -101,3 +101,23 @@ describe('HTTP 契约', () => {
     assert.match(cookie, /HttpOnly/);
   });
 });
+
+it('内部异常隐藏敏感信息并返回可定位的请求编号', async (t) => {
+  const server = await createTestServer();
+  t.after(() => server.close());
+  const token = await server.ensureCsrf();
+  server.stores.users.findByEmail = async () => {
+    throw new Error('secret_database_driver_detail');
+  };
+  const response = await server.request('/api/auth/login', {
+    method: 'POST',
+    headers: { [CSRF_HEADER_NAME]: token },
+    body: { email: 'test@example.com', password: TEST_PASSWORD },
+  });
+  assert.equal(response.status, 500);
+  const body = (await response.json()) as ApiErrorBody;
+  assert.equal(body.error.code, 'INTERNAL_ERROR');
+  assert(body.error.requestId);
+  assert.equal(body.error.requestId, response.headers.get('x-request-id'));
+  assert.doesNotMatch(JSON.stringify(body), /secret_database_driver_detail|stack|SELECT/);
+});

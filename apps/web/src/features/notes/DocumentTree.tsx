@@ -1,8 +1,20 @@
+import { useCan } from './permissions.ts';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useLocalStorage } from '@mantine/hooks';
-import { spaceId } from './api.ts';
-import { FileText, PenTool, RotateCw } from 'lucide-react';
-import { ActionIcon, UnstyledButton } from '@mantine/core';
+import { postJson } from '../../api/http.ts';
+import { changeNode, spaceId } from './api.ts';
+import {
+  Folder,
+  FolderPlus,
+  FilePlus2,
+  Ellipsis,
+  Pencil,
+  Trash2,
+  FileText,
+  PenTool,
+  RotateCw,
+} from 'lucide-react';
+import { Modal, Menu, TextInput, ActionIcon, UnstyledButton } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 
@@ -25,6 +37,8 @@ export type DocumentTreeProps = {
   errorMessage: string | null;
   readOnly?: boolean;
   creating: boolean;
+  onChild: (id: string) => void;
+  beforeDelete: () => Promise<boolean>;
   onSelect: (id: string) => void;
   onCreate: () => void;
   onRetry: () => void;
@@ -193,11 +207,14 @@ export function DocumentTree({
   readOnly,
   creating,
   onSelect,
+  onChild,
+  beforeDelete,
   onCreate,
   onRetry,
   onMove,
   onNavigate,
 }: DocumentTreeProps) {
+  const can = useCan();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
@@ -210,6 +227,47 @@ export function DocumentTree({
   const rows = useMemo(() => flattenTree(notes, collapsed), [notes, collapsed]);
   function toggle(id: string) {
     setFolded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
+  }
+  const [menu, setMenu] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ op: 'rename' | 'create' | 'archive'; note?: NoteSummary } | null>(
+    null,
+  );
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const display = (note: NoteSummary) => note.name ?? note.title;
+  function show(op: 'rename' | 'create' | 'archive', note?: NoteSummary) {
+    setMenu(null);
+    setError('');
+    setName(op === 'rename' && note ? display(note) : '');
+    setDialog({ op, note });
+  }
+  function reveal(id?: string) {
+    setFolded((prev) => prev.filter((key) => key !== 'root' && key !== id));
+  }
+  async function submit() {
+    if (!dialog || busy) return;
+    const { op, note } = dialog;
+    setBusy(true);
+    try {
+      if (op === 'archive' && note && !note.folder) {
+        if (activeId === note.id && !(await beforeDelete())) throw Error('仍有改动等待保存');
+        await postJson('/api/notes/' + note.id + '/members', { operation: 'archive' });
+        if (activeId === note.id) {
+          location.reload();
+          return;
+        }
+      } else if (op === 'create') {
+        await changeNode({ op, name, parentId: note?.id ?? null });
+        reveal(note?.id);
+      } else if (note) await changeNode({ op, id: note.id, name });
+      setDialog(null);
+      onRetry();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
   }
   const draggable = onMove !== undefined;
 
@@ -274,6 +332,18 @@ export function DocumentTree({
           </Group>
         </UnstyledButton>
         <Group gap={2}>
+          {!readOnly && can('folders') && (
+            <ActionIcon
+              aria-label="新建知识库"
+              title="新建知识库"
+              size="sm"
+              color="gray"
+              variant="subtle"
+              onClick={() => show('create')}
+            >
+              <FolderPlus size={15} />
+            </ActionIcon>
+          )}
           <ActionIcon
             aria-label="刷新列表"
             title="刷新列表"
@@ -284,18 +354,23 @@ export function DocumentTree({
           >
             <RotateCw size={13} />
           </ActionIcon>
-          <ActionIcon
-            aria-label="新建文档"
-            title="新建文档"
-            size="sm"
-            color="gray"
-            variant="subtle"
-            disabled={readOnly}
-            loading={creating}
-            onClick={onCreate}
-          >
-            <PlusIcon size={15} />
-          </ActionIcon>
+          {!readOnly && can('create') && (
+            <ActionIcon
+              aria-label="新建文档"
+              title="新建文档"
+              size="sm"
+              color="gray"
+              variant="subtle"
+              disabled={readOnly}
+              loading={creating}
+              onClick={() => {
+                reveal();
+                onCreate();
+              }}
+            >
+              <PlusIcon size={15} />
+            </ActionIcon>
+          )}
         </Group>
       </Group>
 
@@ -331,15 +406,37 @@ export function DocumentTree({
           {status === 'ready' && rows.length > 0 ? (
             <Stack gap={2} className={classes.treeList}>
               {rows.map((row) => {
+                const item = row.note;
+                const writable =
+                  (can('create') || can('folders') || can('rename') || can('archive')) &&
+                  !readOnly &&
+                  !(!item.spaceId && item.sharedRole) &&
+                  item.sharedRole !== 'reader';
+                const label = display(item);
                 const isDragging = row.note.id === draggingId;
                 const drop = dropTarget?.rowId === row.note.id ? dropTarget.position : undefined;
                 // 缩进走 CSS 变量：具体像素值由 notes.module.css 决定，组件只给层级
                 const style = { '--row-depth': row.depth } as CSSProperties;
                 return (
-                  <div key={row.note.id} className={classes.branch} style={style}>
+                  <div
+                    key={row.note.id}
+                    className={classes.branch}
+                    style={style}
+                    onContextMenu={(event) => {
+                      if (!writable) return;
+                      event.preventDefault();
+                      setMenu(item.id);
+                    }}
+                    onKeyDown={(event) => {
+                      if (writable && event.shiftKey && event.key === 'F10') {
+                        event.preventDefault();
+                        setMenu(item.id);
+                      }
+                    }}
+                  >
                     {parents.has(row.note.id) ? (
                       <ActionIcon
-                        aria-label={(collapsed.has(row.note.id) ? '展开' : '收起') + row.note.title}
+                        aria-label={(collapsed.has(row.note.id) ? '展开' : '收起') + label}
                         aria-expanded={!collapsed.has(row.note.id)}
                         variant="subtle"
                         color="gray"
@@ -360,12 +457,27 @@ export function DocumentTree({
                       noWrap
                       className={rowClassName(isDragging, drop)}
                       classNames={{ label: classes.treeItemLabel }}
-                      leftSection={row.note.board ? <PenTool size={16} /> : <FileText size={16} />}
-                      label={(row.note.sharedRole ? '共享 · ' : '') + row.note.title}
+                      leftSection={
+                        item.folder ? (
+                          <Folder size={16} />
+                        ) : row.note.board ? (
+                          <PenTool size={16} />
+                        ) : (
+                          <FileText size={16} />
+                        )
+                      }
+                      label={(row.note.sharedRole ? '共享 · ' : '') + label}
+                      rightSection={
+                        item.mine && !item.published ? (
+                          <Text size="xs" c="dimmed">
+                            草稿
+                          </Text>
+                        ) : undefined
+                      }
 
-                      title={row.note.title}
+                      title={label}
 
-                      draggable={draggable}
+                      draggable={draggable && !(!item.spaceId && item.sharedRole)}
                       onDragStart={(event) => {
                         handleDragStart(event, row.note);
                       }}
@@ -377,10 +489,82 @@ export function DocumentTree({
                       }}
                       onDragEnd={handleDragEnd}
                       onClick={() => {
+                        if (item.folder) {
+                          toggle(item.id);
+                          return;
+                        }
                         onSelect(row.note.id);
                         onNavigate?.();
                       }}
                     />
+                    {writable && (
+                      <Menu
+                        opened={menu === item.id}
+                        onChange={(v) =>
+                          setMenu((current) => (v ? item.id : current === item.id ? null : current))
+                        }
+                        position="bottom-end"
+                        shadow="md"
+                        width={166}
+                        withinPortal
+                      >
+                        <Menu.Target>
+                          <ActionIcon
+                            className={classes.more}
+                            aria-label={'更多操作 · ' + label}
+                            variant="subtle"
+                            color="gray"
+                            size="xs"
+                          >
+                            <Ellipsis size={16} />
+                          </ActionIcon>
+                        </Menu.Target>
+                        <Menu.Dropdown>
+                          {can('create') && (
+                            <Menu.Item
+                              leftSection={<FilePlus2 size={15} />}
+                              disabled={creating || row.depth >= NOTE_MAX_DEPTH}
+                              onClick={() => {
+                                reveal(item.id);
+                                onChild(item.id);
+                                onNavigate?.();
+                              }}
+                            >
+                              新建子文档
+                            </Menu.Item>
+                          )}
+                          {can('folders') && (
+                            <Menu.Item
+                              leftSection={<FolderPlus size={15} />}
+                              disabled={row.depth >= NOTE_MAX_DEPTH}
+                              onClick={() => show('create', item)}
+                            >
+                              新建子目录
+                            </Menu.Item>
+                          )}
+                          {(can('create') || can('folders')) && (can('rename') || can('archive')) && (
+                            <Menu.Divider />
+                          )}
+                          {can('rename') && (
+                            <Menu.Item
+                              leftSection={<Pencil size={15} />}
+                              onClick={() => show('rename', item)}
+                            >
+                              重命名
+                            </Menu.Item>
+                          )}
+                          {can('archive') && (
+                            <Menu.Item
+                              leftSection={<Trash2 size={15} />}
+                              color="red"
+                              onClick={() => show('archive', item)}
+                            >
+                              删除
+                            </Menu.Item>
+                          )}
+                        </Menu.Dropdown>
+                      </Menu>
+                    )}
                   </div>
                 );
               })}
@@ -388,6 +572,66 @@ export function DocumentTree({
           ) : null}
         </ScrollArea>
       )}
+      <Modal
+        opened={!!dialog && can(dialog.op === 'create' ? 'folders' : dialog.op)}
+        onClose={() => {
+          if (!busy) setDialog(null);
+        }}
+        centered
+        size="sm"
+        title={
+          dialog?.op === 'archive'
+            ? '移入回收站'
+            : dialog?.op === 'rename'
+              ? '重命名'
+              : dialog?.note
+                ? '新建子目录'
+                : '新建知识库'
+        }
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submit();
+          }}
+        >
+          <Stack>
+            {dialog?.op === 'archive' && dialog.note ? (
+              <Text size="sm">
+                删除「{display(dialog.note)}」？
+                {parents.has(dialog.note.id) && '下级内容会保留并显示在顶层。'}
+              </Text>
+            ) : (
+              <TextInput
+                data-autofocus
+                label="名称"
+                maxLength={200}
+                value={name}
+                onFocus={(e) => e.currentTarget.select()}
+                onChange={(e) => setName(e.currentTarget.value)}
+              />
+            )}
+            {error && (
+              <Text c="red" role="alert">
+                {error}
+              </Text>
+            )}
+            <Group justify="end">
+              <Button variant="default" disabled={busy} onClick={() => setDialog(null)}>
+                取消
+              </Button>
+              <Button
+                type="submit"
+                color={dialog?.op === 'archive' ? 'red' : undefined}
+                loading={busy}
+                disabled={dialog?.op !== 'archive' && !name.trim()}
+              >
+                {dialog?.op === 'archive' ? '确认删除' : dialog?.op === 'rename' ? '保存' : '创建'}
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
     </Stack>
   );
 }

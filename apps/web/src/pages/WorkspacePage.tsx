@@ -1,12 +1,17 @@
-import { PanelLeft, LogOut } from 'lucide-react';
+import { Publish } from '../features/notes/Publish.tsx';
+import { Modal } from '@mantine/core';
+import { Permissions, useCan } from '../features/notes/permissions.ts';
+import type { AccessPolicy, Permission } from '@ragdoc/contracts';
+import { Center, Loader, Button } from '@mantine/core';
+import { PanelLeft } from 'lucide-react';
 import { settleChanges } from '../features/notes/live.ts';
 import type { Space } from '../features/notes/Spaces.tsx';
 import { spaceId } from '../features/notes/api.ts';
-import { requestJson } from '../api/http.ts';
+import { ApiError, requestJson } from '../api/http.ts';
 import { Actions } from '../features/notes/Actions.tsx';
 import { useState, useEffect } from 'react';
 
-import { AppShell, ActionIcon, Drawer, Group, Text } from '@mantine/core';
+import { Alert, AppShell, ActionIcon, Drawer, Group, Text } from '@mantine/core';
 import { useDisclosure, useMediaQuery, useLocalStorage } from '@mantine/hooks';
 
 import { logout } from '../api/auth.ts';
@@ -29,8 +34,55 @@ const MOBILE_QUERY = '(max-width: 62em)';
  * 会话守卫仍由路由层的 RequireAuth 负责，这里只做布局与文档交互，不碰跳转逻辑。
  */
 export function WorkspacePage() {
+  type State = AccessPolicy & { spaces: Space[] };
+  const [state, setState] = useState<State>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let alive = true,
+      seq = 0;
+    async function load() {
+      const current = ++seq;
+      try {
+        const result = await requestJson<State>('/api/spaces');
+        if (alive && current === seq) {
+          setState((prev) => (JSON.stringify(prev) === JSON.stringify(result) ? prev : result));
+          setFailed(false);
+        }
+      } catch (error) {
+        if (alive && current === seq && error instanceof ApiError && error.status === 401) {
+          location.replace('/login');
+          return;
+        }
+        if (alive && current === seq) setFailed(true);
+      }
+    }
+    void load();
+    const timer = setInterval(load, 15000);
+    window.addEventListener('focus', load);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+      window.removeEventListener('focus', load);
+    };
+  }, []);
+  if (!state)
+    return (
+      <Center h="100dvh">
+        {failed ? <Button onClick={() => location.reload()}>重新加载工作区</Button> : <Loader />}
+      </Center>
+    );
+  const can = (key: Permission) => !state.denied.includes(key);
+  return (
+    <Permissions.Provider value={can}>
+      <Workspace key={String(can('read'))} spaces={state.spaces} admin={state.admin} />
+    </Permissions.Provider>
+  );
+}
+function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
+  const can = useCan();
   const { signOut } = useSession();
 
+  const [confirm, setConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
   const [navbarCollapsed, setNavbarCollapsed] = useLocalStorage({
@@ -40,18 +92,15 @@ export function WorkspacePage() {
   const [drawerOpened, drawerHandlers] = useDisclosure(false);
   const isMobile = useMediaQuery(MOBILE_QUERY);
 
-  const doc = useDocument();
-  const [admin, setAdmin] = useState(false);
-  const [spaces, setSpaces] = useState<Space[]>([]);
+  const doc = useDocument(can('read'));
   useEffect(() => {
-    void requestJson<{ spaces: Space[]; admin: boolean }>('/api/spaces')
-      .then((r) => {
-        setSpaces(r.spaces);
-        setAdmin(r.admin);
-      })
-      .catch(() => setSpaces([]));
-  }, []);
-  const readOnly = !!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader');
+    if (!can('read')) return;
+    const channel = new BroadcastChannel('ragdoc.library');
+    channel.onmessage = () => doc.reloadList();
+    return () => channel.close();
+  }, [doc.reloadList, can]);
+  const readOnly =
+    !can('read') || (!!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader'));
 
   useEffect(() => {
     document.title = (doc.draft?.title || '工作区') + ' · RAG Document';
@@ -85,17 +134,22 @@ export function WorkspacePage() {
     }
     try {
       await logout();
-    } catch {
-      // 会话可能已过期：本地状态照常清掉，跳回登录页
-    } finally {
-      signOut();
-      location.replace('/login');
+    } catch (error) {
+      if (!(error instanceof ApiError && error.status === 401)) {
+        setSigningOut(false);
+        window.alert('退出失败，请检查网络后重试');
+        return;
+      }
     }
+    signOut();
+    location.replace('/login');
   }
 
-  const tree = (
+  const tree = can('read') && (
     <DocumentTree
       readOnly={readOnly}
+      onChild={(id) => doc.createWith('无标题文档', '', id)}
+      beforeDelete={async () => (await doc.saveNow()) && (await settleChanges())}
       notes={doc.notes}
       activeId={doc.activeId}
       status={doc.listStatus}
@@ -104,13 +158,26 @@ export function WorkspacePage() {
       onSelect={doc.selectNote}
       onCreate={readOnly ? () => {} : doc.createDocument}
       onRetry={doc.reloadList}
-      onMove={readOnly ? undefined : doc.moveDocument}
+      onMove={readOnly || !can('move') ? undefined : doc.moveDocument}
       onNavigate={isMobile ? drawerHandlers.close : undefined}
     />
   );
 
   return (
     <>
+      <Modal title="退出登录？" centered size="sm" opened={confirm} onClose={() => setConfirm(false)}>
+        <Text size="sm" c="dimmed">
+          保存当前改动后退出此浏览器。
+        </Text>
+        <Group justify="end" mt="lg">
+          <Button variant="default" onClick={() => setConfirm(false)}>
+            取消
+          </Button>
+          <Button color="red" loading={signingOut} onClick={handleSignOut}>
+            确认退出
+          </Button>
+        </Group>
+      </Modal>
       <AppShell
         header={{ height: HEADER_HEIGHT }}
         navbar={{
@@ -121,7 +188,13 @@ export function WorkspacePage() {
         padding={0}
       >
         <AppShell.Header className={classes.header} withBorder={false}>
-          <Group className={classes.headerInner} px="sm" gap="sm" justify="space-between" wrap="nowrap">
+          <Group
+            className={classes.headerInner}
+            px={isMobile ? 4 : 'sm'}
+            gap={isMobile ? 2 : 'sm'}
+            justify="space-between"
+            wrap="nowrap"
+          >
             <Group gap={10} wrap="nowrap">
               <ActionIcon
                 variant="subtle"
@@ -134,30 +207,24 @@ export function WorkspacePage() {
               <div id="save-feedback" className={classes.feedback} />
             </Group>
 
-            <Group gap={4} wrap="nowrap">
-              <ActionIcon
-                aria-label="新建"
-                title="新建文档"
-                variant="subtle"
-                color="gray"
-                disabled={readOnly}
-                loading={doc.creating}
-                onClick={doc.createDocument}
-              >
-                <PlusIcon size={17} />
-              </ActionIcon>
+            <Group gap={isMobile ? 0 : 4} wrap="nowrap">
+              <div id="readers" style={{ display: 'flex' }} />
+              <Publish doc={doc} />
+              {!readOnly && can('create') && (
+                <ActionIcon
+                  aria-label="新建"
+                  title="新建文档"
+                  variant="subtle"
+                  color="gray"
+                  disabled={readOnly}
+                  loading={doc.creating}
+                  onClick={doc.createDocument}
+                >
+                  <PlusIcon size={17} />
+                </ActionIcon>
+              )}
 
-              <Actions doc={doc} admin={admin} spaces={spaces} />
-              <ActionIcon
-                title="退出登录"
-                aria-label="退出登录"
-                color="gray"
-                variant="subtle"
-                loading={signingOut}
-                onClick={handleSignOut}
-              >
-                <LogOut size={17} />
-              </ActionIcon>
+              <Actions doc={doc} admin={admin} spaces={spaces} onLogout={() => setConfirm(true)} />
             </Group>
           </Group>
         </AppShell.Header>
@@ -168,23 +235,40 @@ export function WorkspacePage() {
 
         <AppShell.Main style={{ height: '100dvh', minHeight: '100dvh', overflow: 'hidden' }}>
           <div className={classes.mainInner}>
-            <EditorPane
-              key={doc.activeId}
-              readOnly={readOnly}
-              ancestors={ancestors}
-              onNavigate={doc.selectNote}
-              activeStatus={doc.activeStatus}
-              draft={doc.draft}
-              activeError={doc.activeError}
-              saveStatus={doc.saveStatus}
-              saveError={doc.saveError}
-              savedAt={doc.savedAt}
-              dirty={doc.dirty}
-              creating={doc.creating}
-              onChange={doc.updateDraft}
-              onSave={doc.saveNow}
-              onCreate={readOnly ? () => {} : doc.createDocument}
-            />
+            {!can('read') ? (
+              <Center h="60vh">
+                <Text c="dimmed">暂无文档访问权限</Text>
+              </Center>
+            ) : (
+              <EditorPane
+                key={doc.activeId + ':' + String(can('edit')) + ':' + String(can('board'))}
+                readOnly={readOnly}
+                ancestors={ancestors}
+                onNavigate={doc.selectNote}
+                activeStatus={doc.activeStatus}
+                draft={doc.draft}
+                activeError={doc.activeError}
+                saveStatus={doc.saveStatus}
+                saveError={doc.saveError}
+                savedAt={doc.savedAt}
+                dirty={doc.dirty}
+                creating={doc.creating}
+                onChange={doc.updateDraft}
+                onRetry={() => doc.activeId && doc.selectNote(doc.activeId)}
+                onSave={doc.saveNow}
+                onCreate={readOnly ? () => {} : doc.createDocument}
+              />
+            )}
+            {doc.moveError && (
+              <Alert
+                color="orange"
+                withCloseButton
+                closeButtonLabel="关闭提示"
+                onClose={doc.dismissMoveError}
+              >
+                移动未完成。{doc.moveError}
+              </Alert>
+            )}
             {doc.createError === null ? null : (
               <Text size="xs" c="var(--mantine-color-red-6)" ta="center" pb="xs" role="alert">
                 {doc.createError}

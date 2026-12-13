@@ -1,13 +1,16 @@
+import { TableKit } from '@tiptap/extension-table';
+import { audienceJoins, canRead, role } from './store/visibility.ts';
+import { logFailure } from './http/log.ts';
 import type { Server } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import * as Y from 'yjs';
-import { getSchema, Node } from '@tiptap/core';
+import { Extension, getSchema, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap';
-import { SESSION_COOKIE_NAME } from '@ragdoc/contracts';
+import { validSequence, blockTypes, SESSION_COOKIE_NAME } from '@ragdoc/contracts';
 import { digestSessionToken } from './security/session-token.ts';
 import { parseCookieHeader } from './http/cookies.ts';
 import type { AppConfig } from './config.ts';
@@ -26,7 +29,50 @@ const inlineBoard = Node.create({
     },
   }),
 });
-const schema = getSchema([inlineBoard, StarterKit, TaskList, TaskItem.configure({ nested: true })]);
+const layout = Extension.create({
+  name: 'layout',
+  addGlobalAttributes: () => [
+    { types: ['tableRow'], attributes: { rowHeight: { default: null } } },
+    { types: blockTypes, attributes: { blockId: { default: null }, indent: { default: 0 } } },
+  ],
+});
+const columns = Node.create({ name: 'columns', group: 'block', content: 'column{2}', isolating: true });
+const column = Node.create({ name: 'column', content: 'block+', isolating: true });
+function identify(doc: Y.Doc) {
+  const used = new Set<string>();
+  const visit = (fragment: Y.XmlFragment) => {
+    for (const item of fragment.toArray()) {
+      if (!(item instanceof Y.XmlElement)) continue;
+      if (blockTypes.includes(item.nodeName)) {
+        let id = item.getAttribute('blockId');
+        if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/i.test(id) || used.has(id)) {
+          id = crypto.randomUUID();
+          item.setAttribute('blockId', id);
+        }
+        used.add(id);
+      }
+      visit(item);
+    }
+  };
+  let repair: Uint8Array | undefined;
+  const record = (update: Uint8Array) => {
+    repair = update;
+  };
+  doc.on('update', record);
+  doc.transact(() => visit(doc.getXmlFragment('default')));
+  doc.off('update', record);
+  return repair;
+}
+const schema = getSchema([
+  layout,
+  TableKit,
+  columns,
+  column,
+  inlineBoard,
+  StarterKit,
+  TaskList,
+  TaskItem.configure({ nested: true }),
+]);
 const rich = 'ragdoc:tiptap:1\n';
 const board = 'ragdoc:canvas:1';
 function initial(text: string) {
@@ -69,7 +115,29 @@ function validateBoard(doc: Y.Doc, key = 'shapes') {
       s.text.length > 500 ||
       typeof s.color !== 'string' ||
       !/^#[a-f0-9]{6}$/i.test(s.color) ||
-      !['画笔', '矩形', '椭圆', '箭头', '便签', '文字'].includes(String(s.tool)) ||
+      ![
+        '画笔',
+        '矩形',
+        '椭圆',
+        '箭头',
+        '便签',
+        '文字',
+        '流程',
+        '判断',
+        '主题',
+        '实体',
+        '连接',
+        '图片',
+        '时序图',
+      ].includes(String(s.tool)) ||
+      (s.tool === '时序图' && !validSequence(s.sequence)) ||
+      (s.angle !== undefined && (!Number.isFinite(s.angle) || Math.abs(Number(s.angle)) > 360)) ||
+      (s.tool === '连接' &&
+        (typeof s.from !== 'string' ||
+          typeof s.to !== 'string' ||
+          s.from === s.to ||
+          !['步骤', '分支', '关系'].includes(String(s.route)))) ||
+      (s.tool === '图片' && !doc.getMap('images:' + key).has(id)) ||
       !Array.isArray(s.points) ||
       !s.points.every(validPoint)
     )
@@ -77,20 +145,72 @@ function validateBoard(doc: Y.Doc, key = 'shapes') {
   }
 }
 
-type Peer = { number: number; id: string; digest: string; role: string; name: string; socket: WebSocket };
+function validateImages(doc: Y.Doc) {
+  for (const key of doc.share.keys()) {
+    if (!key.startsWith('images:')) continue;
+    if (key !== 'images:shapes' && !/^images:board:[a-f0-9-]{36}$/i.test(key))
+      throw new RangeError('图片位置无效');
+    for (const [id, value] of doc.getMap<Uint8Array>(key)) {
+      if (
+        !(value instanceof Uint8Array) ||
+        value.length > 300000 ||
+        value.length < 24 ||
+        !/^[a-f0-9-]{36}$/i.test(id)
+      )
+        throw new RangeError('图片无效');
+      const bytes = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+      let width = 0,
+        height = 0;
+      if (bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+        width = bytes.readUInt32BE(16);
+        height = bytes.readUInt32BE(20);
+      } else if (bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') {
+        switch (bytes.toString('ascii', 12, 16)) {
+          case 'VP8X':
+            width = 1 + bytes.readUIntLE(24, 3);
+            height = 1 + bytes.readUIntLE(27, 3);
+            break;
+          case 'VP8 ':
+            width = bytes.readUInt16LE(26) & 16383;
+            height = bytes.readUInt16LE(28) & 16383;
+            break;
+          case 'VP8L':
+            width = 1 + (bytes.readUInt16LE(21) & 16383);
+            height = 1 + ((bytes.readUIntLE(22, 3) >> 6) & 16383);
+            break;
+        }
+      }
+      if (!width || !height || width > 1800 || height > 1800) throw new RangeError('图片尺寸无效');
+    }
+  }
+}
+
+type Peer = {
+  userId: string;
+  number: number;
+  id: string;
+  digest: string;
+  role: string;
+  name: string;
+  socket: WebSocket;
+};
 type Access = RowDataPacket & { role: string; name: string };
-async function access(db: Pool | PoolConnection, peer: Peer, lock = false) {
+async function access(db: Pool | PoolConnection, peer: Peer, root: string | undefined, lock = false) {
   const [rows] = await db.execute<Access[]>(
-    `SELECT IF(n.owner_id=u.id,'owner',COALESCE(sm.access_role,m.access_role)) AS role,
-    u.display_name AS name FROM sessions s JOIN users u ON u.id=s.user_id
-    JOIN notes n ON n.id=? LEFT JOIN note_shares m ON m.note_id=n.id AND m.user_id=u.id
-    LEFT JOIN space_notes sn ON sn.note_id=n.id
-    LEFT JOIN space_members sm ON sm.space_id=sn.space_id AND sm.user_id=u.id
+    `SELECT ${role} AS role,a.denied,n.content='ragdoc:canvas:1' AS board,v.id AS userId,
+    v.display_name AS name FROM sessions s JOIN users v ON v.id=s.user_id
+    LEFT JOIN user_access a ON a.user_id=v.id JOIN notes n ON n.id=? JOIN knowledge_nodes k ON k.note_id=n.id
+    ${audienceJoins}
     WHERE s.token_digest=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP(3)
-    AND u.status='active' AND n.archived_at IS NULL ${lock ? 'FOR UPDATE' : ''}`,
+    AND v.status='active' AND n.archived_at IS NULL AND ${canRead} ${lock ? 'FOR UPDATE' : ''}`,
     [peer.id, peer.digest],
   );
-  return rows[0];
+  const row = rows[0];
+  if (!row?.role) return;
+  if (row.userId === root) row.denied = [];
+  if (row.denied?.includes('read')) return;
+  if (row.denied?.includes('edit') || (row.board && row.denied?.includes('board'))) row.role = 'reader';
+  return row;
 }
 const base64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
 
@@ -106,7 +226,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
     if (peer.socket.readyState === WebSocket.OPEN) peer.socket.send(JSON.stringify(message));
   };
   async function check(peer: Peer) {
-    const current = await access(pool, peer);
+    const current = await access(pool, peer, config.adminUserId);
     if (!current?.role || current.role !== peer.role) {
       peer.socket.close(4003);
       return false;
@@ -115,15 +235,24 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
   }
   function presence(id: string) {
     const room = [...peers].filter((p) => p.id === id);
-    for (const p of room) send(p, { online: room.map((other) => other.name) });
+    for (const p of room)
+      send(p, {
+        online: room.map((other) => ({
+          number: other.number,
+          name: other.name,
+          self: p === other,
+          sameAccount: other.userId === p.userId,
+        })),
+      });
   }
 
   // 锁住归属、会话与权限行后再合并。事务提交成功才向发送方确认。
   async function sync(peer: Peer, data?: Buffer) {
+    let repair: Uint8Array | undefined;
     const db = await pool.getConnection();
     try {
       await db.beginTransaction();
-      const auth = await access(db, peer, true);
+      const auth = await access(db, peer, config.adminUserId, true);
       if (!auth?.role || (data && (auth.role === 'reader' || auth.role !== peer.role))) {
         await db.rollback();
         peer.socket.close(4003);
@@ -131,6 +260,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       }
       peer.role = auth.role;
       peer.name = auth.name;
+      peer.userId = auth.userId;
       const [rows] = await db.execute<RowDataPacket[]>(
         `SELECT n.content,s.snapshot FROM notes n
         LEFT JOIN note_states s ON s.note_id=n.id WHERE n.id=? FOR UPDATE`,
@@ -139,11 +269,54 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       const row = rows[0]!;
       const doc = row.snapshot ? new Y.Doc() : initial(row.content);
       if (row.snapshot) Y.applyUpdate(doc, row.snapshot);
+      if (!data && row.content !== board) {
+        repair = identify(doc);
+        if (repair) {
+          const projection = rich + JSON.stringify(yDocToProsemirrorJSON(doc, 'default'));
+          await db.execute('UPDATE notes SET content=? WHERE id=?', [projection, peer.id]);
+        }
+      }
       if (data) {
+        const restrictBoard = auth.denied?.includes('board');
+        let boardChanged = false;
+        if (restrictBoard)
+          doc.once('afterTransaction', (tx) => {
+            for (const [key, map] of doc.share) {
+              if ((key.startsWith('board:') || key.startsWith('images:')) && tx.changed.has(map))
+                boardChanged = true;
+            }
+          });
+        const ids = new Set<string>();
+        if (restrictBoard) {
+          const old = schema.nodeFromJSON(yDocToProsemirrorJSON(doc, 'default'));
+          old.descendants((n) => {
+            if (n.type.name === 'inlineBoard') ids.add(n.attrs.id);
+          });
+        }
         Y.applyUpdate(doc, data);
+        validateImages(doc);
+        if (boardChanged) {
+          await db.rollback();
+          peer.socket.close(4003);
+          return;
+        }
         if (row.content !== board) {
+          repair = identify(doc);
           const json = yDocToProsemirrorJSON(doc, 'default');
-          schema.nodeFromJSON(json).check();
+          const parsed = schema.nodeFromJSON(json);
+          parsed.check();
+          if (restrictBoard) {
+            let added = false;
+            parsed.descendants((n) => {
+              if (n.type.name === 'inlineBoard' && !ids.has(n.attrs.id)) added = true;
+            });
+
+            if (added) {
+              await db.rollback();
+              peer.socket.close(4003);
+              return;
+            }
+          }
           for (const key of doc.share.keys()) {
             if (key.startsWith('board:')) validateBoard(doc, key);
           }
@@ -160,7 +333,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       }
       const snapshot = Buffer.from(Y.encodeStateAsUpdate(doc));
       if (snapshot.length > 2000000) throw new RangeError();
-      if (!row.snapshot || data) {
+      if (!row.snapshot || data || repair) {
         await db.execute(
           `INSERT INTO note_states(note_id,snapshot,revision) VALUES(?,?,1)
           ON DUPLICATE KEY UPDATE snapshot=?,revision=revision+1`,
@@ -180,12 +353,14 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
     } finally {
       db.release();
     }
+    if (repair && data) send(peer, { update: base64(repair) });
     if (data) {
+      const outgoing = repair ? Y.mergeUpdates([data, repair]) : data;
       await Promise.all(
         [...peers]
           .filter((p) => p !== peer && p.id === peer.id)
           .map(async (p) => {
-            if (await check(p)) send(p, { update: base64(data) });
+            if (await check(p)) send(p, { update: base64(outgoing) });
           }),
       );
       send(peer, { ack: true });
@@ -205,6 +380,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
     }
     ws.handleUpgrade(req, socket, head, (conn) => {
       const peer: Peer = {
+        userId: '',
         number: ++nextPeer,
         id: match[1]!,
         digest: digestSessionToken(token, config.sessionSecret),
@@ -213,7 +389,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         name: '',
       };
       const fail = (err: unknown) => {
-        console.warn('[live]', err instanceof Error ? err.message : 'sync error');
+        logFailure(err, 'WS sync', err instanceof RangeError ? 400 : 500);
         conn.close(err instanceof RangeError ? 4009 : 1011);
       };
       conn.on('error', () => conn.terminate());
@@ -272,7 +448,10 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         .then((valid) => {
           if (valid) send(p, { ping: true });
         })
-        .catch(() => p.socket.close(1011));
+        .catch((error) => {
+          logFailure(error, 'WS check', 500);
+          p.socket.close(1011);
+        });
   }, 4000);
   return () => {
     clearInterval(interval);

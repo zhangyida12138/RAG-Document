@@ -10,6 +10,7 @@ import type { FixedWindowRateLimiter } from '../security/rate-limit.ts';
 import type { Stores } from '../store/types.ts';
 
 export type RequestContext = {
+  actor?: string;
   req: IncomingMessage;
   res: ServerResponse;
   url: URL;

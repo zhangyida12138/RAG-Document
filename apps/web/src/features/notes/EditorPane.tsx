@@ -1,3 +1,5 @@
+import { Readers } from './Readers.tsx';
+import { useCan } from './permissions.ts';
 import { spaceId } from './api.ts';
 import { useLive, settleChanges } from './live.ts';
 import { lazy, Suspense, useEffect, useRef } from 'react';
@@ -12,7 +14,7 @@ import type { ActiveStatus, DocumentDraft, SaveStatus } from './useDocument.ts';
 import classes from './notes.module.css';
 
 export type EditorPaneProps = {
-  ancestors?: { id: string; title: string }[];
+  ancestors?: { id: string; title: string; folder?: boolean; name?: string }[];
   onNavigate?: (id: string) => void;
   activeStatus: ActiveStatus;
   draft: DocumentDraft | null;
@@ -24,6 +26,7 @@ export type EditorPaneProps = {
   readOnly?: boolean;
   creating: boolean;
   onChange: (patch: Partial<DocumentDraft>) => void;
+  onRetry: () => void;
   onSave: () => void;
   onCreate: () => void;
 };
@@ -44,13 +47,16 @@ export function EditorPane({
   readOnly,
   creating,
   onChange,
+  onRetry,
   onSave,
   onCreate,
 }: EditorPaneProps) {
+  const can = useCan();
   const live = useLive(draft?.liveId);
+  const startBody = useRef<(() => void) | null>(null);
   const onSaveRef = useRef(onSave);
   onSaveRef.current = onSave;
-  const canSave = live.room?.role !== 'reader' && activeStatus === 'ready' && draft !== null;
+  const canSave = can('edit') && live.room?.role !== 'reader' && activeStatus === 'ready' && draft !== null;
 
   // Ctrl/Cmd+S：只有确实会触发保存时才拦截浏览器默认行为，输入法组合期间不响应
   useEffect(() => {
@@ -99,16 +105,19 @@ export function EditorPane({
           >
             <Stack gap="sm" align="flex-start">
               <Text size="sm">{activeError ?? '请从左侧选择其他文档。'}</Text>
-              <Button
-                size="compact-sm"
-                variant="light"
-                leftSection={<PlusIcon size={14} />}
-                disabled={readOnly}
-                loading={creating}
-                onClick={onCreate}
-              >
-                新建文档
-              </Button>
+              <Button onClick={onRetry}>重新加载文档</Button>
+              {!readOnly && can('create') && (
+                <Button
+                  size="compact-sm"
+                  variant="light"
+                  leftSection={<PlusIcon size={14} />}
+                  disabled={readOnly}
+                  loading={creating}
+                  onClick={onCreate}
+                >
+                  新建文档
+                </Button>
+              )}
             </Stack>
           </Alert>
         </div>
@@ -125,15 +134,17 @@ export function EditorPane({
               <Text size="sm" c="var(--app-muted)" ta="center">
                 {readOnly ? '暂无页面' : ''}
               </Text>
-              <Button
-                leftSection={<PlusIcon size={14} />}
-                disabled={readOnly}
-                loading={creating}
-                onClick={onCreate}
-                mt={4}
-              >
-                新建文档
-              </Button>
+              {!readOnly && can('create') && (
+                <Button
+                  leftSection={<PlusIcon size={14} />}
+                  disabled={readOnly}
+                  loading={creating}
+                  onClick={onCreate}
+                  mt={4}
+                >
+                  新建文档
+                </Button>
+              )}
             </Stack>
           </div>
         </div>
@@ -144,19 +155,20 @@ export function EditorPane({
   const savedTime = savedAt === null ? '' : formatUpdatedAt(savedAt);
 
   return (
-    <section className={classes.editor} aria-label="文档编辑区">
+    <section className={classes.editor} data-board={live.room?.board || undefined} aria-label="文档编辑区">
       <div className={classes.editorInner} style={live.room?.board ? { maxWidth: '100%' } : undefined}>
         <div className={classes.editorSurface}>
+          <Readers online={live.online} />
           <Portal target="#save-feedback">
-            {draft.liveId && !dirty && saveStatus !== 'error' ? (
+            {draft.liveId && !dirty && saveStatus !== 'error' && saveStatus !== 'saving' ? (
               <Text
                 size="xs"
                 c={live.blocked ? 'red' : 'var(--app-muted)'}
                 role="status"
-                title={live.online.join('、')}
+                title={live.online.map((p) => p.name).join('、')}
               >
                 {live.status}
-                {live.online.length > 1 ? ' · ' + live.online.length + ' 人在线' : ''}{' '}
+
                 {live.room?.role === 'reader' ? '· 只读' : ''}
               </Text>
             ) : (
@@ -164,40 +176,44 @@ export function EditorPane({
                 status={saveStatus}
                 dirty={dirty}
                 savedAt={savedAt}
-                errorMessage={saveError}
+                errorMessage={null}
+                compact
               />
             )}
           </Portal>
 
           {ancestors && ancestors.length > 0 && (
             <Group gap={0} mt="xs" aria-label="上级目录">
-              {ancestors.map((n) => (
-                <Button
-                  size="compact-xs"
-                  variant="subtle"
-                  color="gray"
-                  key={n.id}
-                  onClick={() => onNavigate?.(n.id)}
-                >
-                  {n.title} ›
-                </Button>
-              ))}
+              {ancestors.map((n) =>
+                n.folder ? (
+                  <Text key={n.id} size="xs" c="dimmed" px={6}>
+                    {n.name ?? n.title} ›
+                  </Text>
+                ) : (
+                  <Button
+                    size="compact-xs"
+                    variant="subtle"
+                    color="gray"
+                    key={n.id}
+                    onClick={() => onNavigate?.(n.id)}
+                  >
+                    {n.name ?? n.title} ›
+                  </Button>
+                ),
+              )}
             </Group>
           )}
           <TextInput
             readOnly={
+              !can('edit') ||
               live.blocked ||
               (!!draft.liveId && draft.role !== 'owner' && !(spaceId && draft.role === 'editor'))
             }
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
-              const body = e.currentTarget
-                .closest('section')
-                ?.querySelector<HTMLElement>('[contenteditable=true]');
-              if (body) {
-                e.preventDefault();
-                body.focus();
-              }
+              if (e.currentTarget.readOnly || !startBody.current) return;
+              e.preventDefault();
+              startBody.current();
             }}
             value={draft.title}
             onChange={(event) => {
@@ -213,7 +229,12 @@ export function EditorPane({
 
           {saveStatus === 'error' && saveError !== null ? (
             <Alert variant="light" color="red" role="alert" mt="xs" icon={<AlertIcon size={16} />}>
-              <Text size="xs">{saveError}内容仍保留在编辑区，可再次保存。</Text>
+              <Text size="xs">{saveError}内容仍保留在编辑区。</Text>
+              {canSave && (
+                <Button size="xs" variant="light" onClick={onSave}>
+                  重试保存
+                </Button>
+              )}
             </Alert>
           ) : null}
 
@@ -223,12 +244,16 @@ export function EditorPane({
             ) : draft.liveId && !live.room ? (
               <Skeleton height={240} />
             ) : live.room?.board ? (
-              <Board doc={live.room.doc} readOnly={live.room.role === 'reader'} />
+              <Board
+                doc={live.room.doc}
+                readOnly={!can('board') || !can('edit') || live.room.role === 'reader'}
+              />
             ) : (
               <BlockEditor
+                startBody={startBody}
                 awareness={live.room?.awareness}
                 doc={live.room?.doc}
-                readOnly={live.room?.role === 'reader'}
+                readOnly={!can('edit') || live.room?.role === 'reader'}
                 initial={draft.content}
                 onChange={onChange}
               />

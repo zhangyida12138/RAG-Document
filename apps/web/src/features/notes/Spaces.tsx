@@ -1,3 +1,4 @@
+import { useCan } from './permissions.ts';
 import { useMediaQuery } from '@mantine/hooks';
 import { ChevronDown, Layers } from 'lucide-react';
 import { useState } from 'react';
@@ -7,6 +8,7 @@ import { spaceId } from './api.ts';
 export type Space = { id: string; name: string; role: 'owner' | 'editor' | 'reader' };
 
 export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => void }) {
+  const can = useCan();
   const compact = useMediaQuery('(max-width: 36em)');
   const [mode, setMode] = useState<'create' | 'join'>();
   const [value, setValue] = useState('');
@@ -60,13 +62,15 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
             </Menu.Item>
           ))}
           <Menu.Divider />
-          {active?.role === 'owner' && <Menu.Item onClick={onManage}>管理空间成员</Menu.Item>}
-          <Menu.Item onClick={() => setMode('create')}>创建团队空间</Menu.Item>
-          <Menu.Item onClick={() => setMode('join')}>使用邀请码加入</Menu.Item>
+          {can('members') && active?.role === 'owner' && (
+            <Menu.Item onClick={onManage}>管理空间成员</Menu.Item>
+          )}
+          {can('space') && <Menu.Item onClick={() => setMode('create')}>创建团队空间</Menu.Item>}
+          {can('join') && <Menu.Item onClick={() => setMode('join')}>使用邀请码加入</Menu.Item>}
         </Menu.Dropdown>
       </Menu>
       <Modal
-        opened={!!mode}
+        opened={!!mode && can(mode === 'create' ? 'space' : 'join')}
         onClose={() => {
           setMode(undefined);
           setValue('');

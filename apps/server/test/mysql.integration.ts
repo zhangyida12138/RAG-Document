@@ -35,6 +35,9 @@ try {
   const update = { ownerId: owner.id, id: a.id, updatedAt: input.createdAt };
   const edited = await notes.updateNote({ ...update, content: '保存✅' });
   assert(edited && edited.updatedAt > a.updatedAt && edited.title === input.title);
+  const renamed = await notes.updateNote({ ...update, title: '独立标题' });
+  assert.equal(renamed?.name, input.title);
+  assert.equal(renamed?.title, '独立标题');
   await notes.moveNote({ ...update, parentId: b.id, index: 0 });
   await assert.rejects(notes.moveNote({ ...update, id: b.id, parentId: a.id, index: 0 }), {
     reason: 'cycle',
@@ -47,9 +50,13 @@ try {
   await db.execute('INSERT INTO space_members VALUES (?,?,?)', [space, other.id, 'editor']);
   const shared = await notes.createNote({ ...input, ownerId: other.id, spaceId: space });
   assert.equal(shared.ownerId, owner.id);
+  assert.equal(await notes.updateNote({ ...update, id: shared.id, title: '草稿不可见' }), undefined);
+  await db.execute('UPDATE publications SET published=1 WHERE node_id=?', [shared.id]);
   await assert.rejects(notes.moveNote({ ...update, id: shared.id, parentId: b.id, index: 0 }), {
     reason: 'parent-missing',
   });
+  await assert.rejects(notes.createNote({ ...input, parentId: shared.id }), { reason: 'parent-missing' });
+  assert.equal((await notes.listNotesByOwner(owner.id)).length, 2);
   await db.execute('INSERT INTO note_states VALUES(?,?,1)', [shared.id, Buffer.from([0, 0])]);
   await assert.rejects(
     notes.updateNote({ ...update, id: shared.id, ownerId: other.id, content: '旧版正文' }),
@@ -69,6 +76,7 @@ try {
   await stores.close();
   try {
     for (const id of ids) {
+      await db.execute('UPDATE knowledge_nodes SET parent_id=NULL WHERE owner_id=?', [id]);
       await db.execute('UPDATE notes SET parent_id=NULL WHERE owner_id=?', [id]);
       await db.execute('DELETE FROM users WHERE id=?', [id]);
     }

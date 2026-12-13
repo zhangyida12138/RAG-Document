@@ -11,7 +11,8 @@ export async function settleChanges() {
   return pendingRooms.size === 0;
 }
 type Room = { awareness: Awareness; doc: Y.Doc; role: string; board: boolean };
-type State = { room?: Room; status: string; online: string[]; pending: boolean; blocked?: boolean };
+export type Reader = { number: number; name: string; self: boolean; sameAccount: boolean };
+type State = { room?: Room; status: string; online: Reader[]; pending: boolean; blocked?: boolean };
 const initial: State = { status: '正在连接…', online: [], pending: false };
 const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
@@ -139,6 +140,7 @@ export function useLive(id?: string) {
           blocked = true;
           report({
             blocked: true,
+            online: [],
             status: event.code === 4003 ? '权限已变化，请刷新页面' : '文档超过限制，保存失败',
           });
           if (disposed) finish();

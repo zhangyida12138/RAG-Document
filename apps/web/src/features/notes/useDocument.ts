@@ -4,7 +4,15 @@ import { NOTE_DEFAULT_TITLE } from '@ragdoc/contracts';
 import type { NoteRecord, NoteSummary } from '@ragdoc/contracts';
 
 import { ApiError } from '../../api/http.ts';
-import { createNote, describeNoteError, getNote, listNotes, moveNote, updateNote } from './api.ts';
+import {
+  changeNode,
+  createNote,
+  describeNoteError,
+  getNote,
+  listNotes,
+  moveNote,
+  updateNote,
+} from './api.ts';
 
 /** 自动保存的静默窗口：停止输入 800ms 后落库。 */
 export const AUTOSAVE_DELAY_MS = 800;
@@ -35,13 +43,15 @@ export type UseDocumentResult = {
   activeError: string | null;
   creating: boolean;
   createError: string | null;
+  moveError: string | null;
+  dismissMoveError: () => void;
   saveStatus: SaveStatus;
   saveError: string | null;
   savedAt: string | null;
   dirty: boolean;
   selectNote: (id: string) => void;
   createDocument: () => void;
-  createWith: (title: string, content: string) => void;
+  createWith: (title: string, content: string, parentId?: string, imported?: boolean) => Promise<boolean>;
   updateDraft: (patch: Partial<DocumentDraft>) => void;
   saveNow: () => Promise<boolean>;
   reloadList: () => void;
@@ -66,6 +76,10 @@ function compareSiblings(a: NoteSummary, b: NoteSummary): number {
 /** 本地 upsert：已存在就地替换（保持拖好的位置），新文档追加到末尾（服务端 sort_order 也是最大值 +1）。 */
 function upsertSummary(list: readonly NoteSummary[], note: NoteRecord): NoteSummary[] {
   const summary: NoteSummary = {
+    ...(note.mine !== undefined
+      ? { mine: note.mine, visible: note.visible, published: note.published, spaceId: note.spaceId }
+      : {}),
+    name: note.name,
     board: note.content === 'ragdoc:canvas:1',
     id: note.id,
     title: note.title,
@@ -79,7 +93,7 @@ function upsertSummary(list: readonly NoteSummary[], note: NoteRecord): NoteSumm
     return [...list, summary];
   }
   const next = [...list];
-  next[index] = summary;
+  next[index] = { ...list[index], ...summary };
   return next;
 }
 
@@ -121,14 +135,11 @@ function applyMove(
 /**
  * 文档主路径的状态机：列表 / 选中文档 / 草稿 / 保存。
  *
- * 竞态处理靠两个单调递增的序号：
- * - selectSeq：切换文档、新建文档、重新拉列表都会抢占序号，过期响应直接丢弃，
- *   所以「快速点 A 再点 B」时 A 的 GET 不会把 B 的正文覆盖掉；
- * - saveSeq：保存只认最后一次请求的结果，避免慢请求把状态改回 saving/saved。
+ * selectSeq 丢弃过期的加载响应。保存串行执行，多个调用共享同一个结果。
  * 保存在途时用户继续输入不会被回写覆盖：只有「草稿与请求快照完全一致」时才用服务端返回的
  * 归一化字段（如标题被 trim、清空回落到「无标题文档」）刷新草稿。
  */
-export function useDocument(): UseDocumentResult {
+export function useDocument(enabled = true): UseDocumentResult {
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [listStatus, setListStatus] = useState<ListStatus>('loading');
   const [listError, setListError] = useState<string | null>(null);
@@ -150,10 +161,11 @@ export function useDocument(): UseDocumentResult {
   const draftRef = useRef<DocumentDraft | null>(null);
   const lastSavedRef = useRef<DocumentDraft | null>(null);
   const selectSeq = useRef(0);
-  const saveSeq = useRef(0);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const [moveError, setMoveError] = useState<string | null>(null);
+  const moving = useRef(false);
   const listSeq = useRef(0);
   const saveTimer = useRef<number | null>(null);
-  const pendingSave = useRef<{ id: string; draft: DocumentDraft } | null>(null);
   const creatingRef = useRef(false);
   const mountedRef = useRef(true);
   /** 列表的同步快照：拖拽乐观更新与失败回滚都基于它（state 更新是异步的，拿不到「调用前」）。 */
@@ -178,10 +190,8 @@ export function useDocument(): UseDocumentResult {
 
   /** 真正发请求的保存：入参是快照，不读当前 state，所以切换文档后仍然保存到正确的 id 上。 */
   const performSave = useCallback(
-    async (noteId: string, snapshot: DocumentDraft): Promise<void> => {
-      const seq = ++saveSeq.current;
-      const isActive = () => activeIdRef.current === noteId;
-
+    async (noteId: string, snapshot: DocumentDraft): Promise<boolean> => {
+      const isActive = () => mountedRef.current && activeIdRef.current === noteId;
       if (isActive()) {
         setSaveStatus('saving');
         setSaveError(null);
@@ -197,16 +207,13 @@ export function useDocument(): UseDocumentResult {
                 content: typeof snapshot.content === 'string' ? snapshot.content : snapshot.content(),
               },
         );
-        if (!mountedRef.current) {
-          return;
-        }
-        setNotes((prev) => upsertSummary(prev, note));
-
-        if (!isActive() || saveSeq.current !== seq) {
-          // 用户已经切到别的文档，或又有更新的保存在路上：只更新列表，不动当前编辑区
-          return;
-        }
-
+        if (!isActive()) return false;
+        // 保存响应可能早于节点移动或发布，仅合并本次编辑的字段。
+        setNotes((prev) =>
+          prev.map((item) =>
+            item.id === note.id ? { ...item, title: note.title, updatedAt: note.updatedAt } : item,
+          ),
+        );
         const canonical: DocumentDraft = { ...snapshot, title: note.title, content: note.content };
         if (sameDraft(draftRef.current, snapshot)) {
           applyDraft(canonical);
@@ -216,31 +223,52 @@ export function useDocument(): UseDocumentResult {
           applyLastSaved(snapshot);
         }
         setSavedAt(note.updatedAt);
-        setSaveStatus('saved');
+        setSaveStatus(sameDraft(draftRef.current, lastSavedRef.current) ? 'saved' : 'saving');
         setSaveError(null);
+        return true;
       } catch (error) {
-        if (!mountedRef.current || !isActive() || saveSeq.current !== seq) {
-          return;
+        if (isActive()) {
+          // 响应丢失时服务器可能已经提交。旧快照不能再用作跳过下一次保存的依据。
+          if (!(error instanceof ApiError) || !error.status || error.status >= 500) applyLastSaved(null);
+          setSaveStatus('error');
+          setSaveError(describeNoteError(error));
         }
-        setSaveStatus('error');
-        setSaveError(describeNoteError(error));
+        return false;
       }
     },
     [applyDraft, applyLastSaved],
   );
 
-  /** 切换/新建前把待保存内容立刻送出去，避免 800ms 窗口内的输入丢失。 */
-  const flushPendingSave = useCallback(() => {
+  const saveNow = useCallback((): Promise<boolean> => {
     cancelScheduledSave();
-    const pending = pendingSave.current;
-    pendingSave.current = null;
-    if (pending !== null) {
-      void performSave(pending.id, pending.draft);
+    if (inFlight.current) return inFlight.current;
+    const id = activeIdRef.current;
+    if (!id || !draftRef.current) return Promise.resolve(true);
+    if (sameDraft(draftRef.current, lastSavedRef.current)) {
+      if (!mountedRef.current) return Promise.resolve(true);
+      setSaveError(null);
+      setSaveStatus('saved');
+      return Promise.resolve(true);
     }
+    // 即使用户改回原值，也要等在途请求完成，再比较服务端已确认的版本。
+    const drain = async () => {
+      try {
+        while (
+          activeIdRef.current === id &&
+          draftRef.current &&
+          !sameDraft(draftRef.current, lastSavedRef.current)
+        ) {
+          cancelScheduledSave();
+          if (!(await performSave(id, draftRef.current))) return false;
+        }
+        return mountedRef.current && activeIdRef.current === id;
+      } finally {
+        inFlight.current = null;
+      }
+    };
+    inFlight.current = drain();
+    return inFlight.current;
   }, [cancelScheduledSave, performSave]);
-
-  const flushPendingRef = useRef(flushPendingSave);
-  flushPendingRef.current = flushPendingSave;
 
   const applyLoadedNote = useCallback(
     (note: NoteRecord) => {
@@ -264,13 +292,16 @@ export function useDocument(): UseDocumentResult {
   );
 
   const selectNote = useCallback(
-    (id: string) => {
-      if (id === activeIdRef.current) {
+    async (id: string) => {
+      const seq = ++selectSeq.current;
+      if (id === activeIdRef.current && draftRef.current) return;
+      const saved = await saveNow();
+      if (!mountedRef.current || seq !== selectSeq.current) return;
+      if (!saved) {
+        if (activeIdRef.current) history.replaceState(null, '', '#' + activeIdRef.current);
         return;
       }
-      flushPendingSave();
-      const seq = ++selectSeq.current;
-
+      setCreateError(null);
       activeIdRef.current = id;
       setActiveId(id);
       applyDraft(null);
@@ -281,26 +312,24 @@ export function useDocument(): UseDocumentResult {
       setSaveError(null);
       setSavedAt(null);
 
-      void (async () => {
-        try {
-          const note = await getNote(id);
-          if (!mountedRef.current || selectSeq.current !== seq) {
-            return;
-          }
-          applyLoadedNote(note);
-        } catch (error) {
-          if (!mountedRef.current || selectSeq.current !== seq) {
-            return;
-          }
-          setActiveStatus('error');
-          setActiveError(describeNoteError(error));
-          if (error instanceof ApiError && error.code === 'NOTE_NOT_FOUND') {
-            setNotes((prev) => prev.filter((item) => item.id !== id));
-          }
+      try {
+        const note = await getNote(id);
+        if (!mountedRef.current || selectSeq.current !== seq) {
+          return;
         }
-      })();
+        applyLoadedNote(note);
+      } catch (error) {
+        if (!mountedRef.current || selectSeq.current !== seq) {
+          return;
+        }
+        setActiveStatus('error');
+        setActiveError(describeNoteError(error));
+        if (error instanceof ApiError && error.code === 'NOTE_NOT_FOUND') {
+          setNotes((prev) => prev.filter((item) => item.id !== id));
+        }
+      }
     },
-    [applyDraft, applyLastSaved, applyLoadedNote, flushPendingSave],
+    [applyDraft, applyLastSaved, applyLoadedNote, saveNow],
   );
 
   const reloadList = useCallback(() => {
@@ -316,7 +345,8 @@ export function useDocument(): UseDocumentResult {
         setNotes(items);
         setListStatus('ready');
         if (activeIdRef.current === null) {
-          const first = items.find((n) => n.id === location.hash.slice(1)) ?? items[0];
+          const documents = items.filter((n) => !n.folder);
+          const first = documents.find((n) => n.id === location.hash.slice(1)) ?? documents[0];
           if (first !== undefined) {
             selectNote(first.id);
           }
@@ -333,13 +363,13 @@ export function useDocument(): UseDocumentResult {
 
   useEffect(() => {
     mountedRef.current = true;
-    reloadList();
+    if (enabled) reloadList();
     return () => {
       mountedRef.current = false;
       // 卸载前把待保存内容送出去（例如点退出登录），别丢掉最后一次输入
-      flushPendingRef.current();
+      void saveNow();
     };
-  }, [reloadList]);
+  }, [reloadList, enabled, saveNow]);
 
   // 列表变更后同步快照：moveDocument 读它拿「调用前」的树，用于乐观更新与回滚
   useEffect(() => {
@@ -347,46 +377,44 @@ export function useDocument(): UseDocumentResult {
   }, [notes]);
 
   const createWith = useCallback(
-    (title: string, content: string) => {
-      if (creatingRef.current) {
-        return;
-      }
-      flushPendingSave();
-      // 新建会抢占序号：创建期间在途的 GET 结果不再回填编辑区
-      const seq = ++selectSeq.current;
+    async (title: string, content: string, parentId?: string, imported = false) => {
+      if (creatingRef.current) return false;
+      const seq = selectSeq.current;
       creatingRef.current = true;
       setCreating(true);
       setCreateError(null);
-
-      void (async () => {
-        try {
-          const note = await createNote({ title, content });
-          if (!mountedRef.current) {
-            return;
-          }
-          setNotes((prev) => upsertSummary(prev, note));
-          if (selectSeq.current === seq) {
-            applyLoadedNote(note);
-          }
-        } catch (error) {
-          if (mountedRef.current && selectSeq.current === seq) {
-            setCreateError(describeNoteError(error));
-          }
-        } finally {
-          creatingRef.current = false;
-          if (mountedRef.current) {
-            setCreating(false);
-          }
+      try {
+        if (!(await saveNow()) || !mountedRef.current || selectSeq.current !== seq) return false;
+        const note = await createNote({ title, content, parentId }, imported);
+        if (!mountedRef.current) return true;
+        setNotes((prev) => upsertSummary(prev, note));
+        // 创建期间仍可编辑原文。已创建成功时，即使无法切换也不能提示重复导入。
+        if (
+          selectSeq.current === seq &&
+          (await saveNow()) &&
+          mountedRef.current &&
+          selectSeq.current === seq
+        ) {
+          ++selectSeq.current;
+          applyLoadedNote(note);
         }
-      })();
+        return true;
+      } catch (error) {
+        if (mountedRef.current && selectSeq.current === seq) setCreateError(describeNoteError(error));
+        return false;
+      } finally {
+        creatingRef.current = false;
+        if (mountedRef.current) setCreating(false);
+      }
     },
-    [applyLoadedNote, flushPendingSave],
+    [applyLoadedNote, saveNow],
   );
 
   useEffect(() => {
     if (activeId) history.replaceState(null, '', '#' + activeId);
     const navigate = () => {
-      if (notesRef.current.some((n) => n.id === location.hash.slice(1))) selectNote(location.hash.slice(1));
+      if (notesRef.current.some((n) => !n.folder && n.id === location.hash.slice(1)))
+        selectNote(location.hash.slice(1));
     };
     window.addEventListener('hashchange', navigate);
     return () => window.removeEventListener('hashchange', navigate);
@@ -406,64 +434,55 @@ export function useDocument(): UseDocumentResult {
       };
       applyDraft(next);
 
-      pendingSave.current = { id: noteId, draft: next };
       cancelScheduledSave();
       saveTimer.current = window.setTimeout(() => {
         saveTimer.current = null;
-        const pending = pendingSave.current;
-        pendingSave.current = null;
-        if (pending !== null) {
-          void performSave(pending.id, pending.draft);
-        }
+        void saveNow();
       }, AUTOSAVE_DELAY_MS);
     },
-    [applyDraft, cancelScheduledSave, performSave],
+    [applyDraft, cancelScheduledSave, saveNow],
   );
 
-  const saveNow = useCallback(async (): Promise<boolean> => {
-    const noteId = activeIdRef.current;
-    const current = draftRef.current;
-    if (noteId === null || current === null) {
-      return true;
-    }
-    cancelScheduledSave();
-    pendingSave.current = null;
-    if (sameDraft(current, lastSavedRef.current)) {
-      // 没有新内容：不发无意义的 PATCH（否则 updatedAt 会被顶到列表最前）
-      setSaveStatus((prev) => (prev === 'error' ? 'error' : 'saved'));
-      return true;
-    }
-    await performSave(noteId, current);
-    return sameDraft(draftRef.current, lastSavedRef.current);
-  }, [cancelScheduledSave, performSave]);
-
-  /**
-   * 拖拽移动：先乐观更新本地树（立刻看到结果），再发请求；
-   * 失败回滚到调用前快照并写 saveError，让顶部/编辑区的状态条提示用户。
-   * 成功时用服务端返回行覆盖本地行（服务端会 clamp index、补齐密排 sortOrder）。
-   */
   const moveDocument = useCallback(
     async (id: string, parentId: string | null, index: number): Promise<void> => {
+      if (moving.current) {
+        setMoveError('上一次移动尚未完成，请稍后再拖动。');
+        return;
+      }
+      moving.current = true;
+      setMoveError(null);
       const snapshot = notesRef.current;
       const optimistic = applyMove(snapshot, id, parentId, index);
       notesRef.current = optimistic;
       setNotes(optimistic);
 
       try {
+        if (snapshot.find((n) => n.id === id)?.folder) {
+          await changeNode({ op: 'move', id, parentId, index });
+          return;
+        }
         const note = await moveNote(id, { parentId, index });
         if (!mountedRef.current) {
           return;
         }
-        const synced = upsertSummary(notesRef.current, note);
-        notesRef.current = synced;
-        setNotes(synced);
+        setNotes((prev) =>
+          prev.map((item) =>
+            item.id === id ? { ...item, parentId: note.parentId, sortOrder: note.sortOrder } : item,
+          ),
+        );
       } catch (error) {
-        if (!mountedRef.current) {
-          return;
-        }
-        notesRef.current = snapshot;
-        setNotes(snapshot);
-        setSaveError(describeNoteError(error));
+        if (!mountedRef.current) return;
+        // 只回滚位置，保留期间新建的节点和标题等并发修改。
+        const positions = new Map(snapshot.map((n) => [n.id, n]));
+        setNotes((prev) =>
+          prev.map((item) => {
+            const old = positions.get(item.id);
+            return old ? { ...item, parentId: old.parentId, sortOrder: old.sortOrder } : item;
+          }),
+        );
+        setMoveError(describeNoteError(error));
+      } finally {
+        moving.current = false;
       }
     },
     [],
@@ -473,7 +492,7 @@ export function useDocument(): UseDocumentResult {
 
   // 有未保存内容时拦一下刷新/关标签，自动保存只有 800ms 窗口但仍可能被刷新打断
   useEffect(() => {
-    if (!dirty) {
+    if (!dirty && saveStatus !== 'saving') {
       return;
     }
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
@@ -484,7 +503,7 @@ export function useDocument(): UseDocumentResult {
     return () => {
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [dirty]);
+  }, [dirty, saveStatus]);
 
   return {
     notes,
@@ -496,6 +515,8 @@ export function useDocument(): UseDocumentResult {
     activeError,
     creating,
     createError,
+    moveError,
+    dismissMoveError: () => setMoveError(null),
     saveStatus,
     saveError,
     savedAt,

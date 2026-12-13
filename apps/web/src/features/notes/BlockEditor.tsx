@@ -1,3 +1,10 @@
+import { resizeView } from './tableResize.ts';
+import { TableTools } from './TableTools.tsx';
+import { CellSelection } from '@tiptap/pm/tables';
+import { copyBlocks, pasteBlocks } from './blockClipboard.ts';
+import { selectShortcut, blockKeys, layoutExtensions } from './layout.ts';
+import { BlockHandle } from './BlockHandle.tsx';
+import { useCan } from './permissions.ts';
 import { boardExtension } from './InlineBoard.tsx';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { readDocument, prefix } from './documentFormat.ts';
@@ -24,7 +31,8 @@ import type { Awareness } from 'y-protocols/awareness';
 import Collaboration from '@tiptap/extension-collaboration';
 import type { Doc } from 'yjs';
 import { Markdown } from '@tiptap/markdown';
-import { useState } from 'react';
+import { useRef, useEffect, useState, useImperativeHandle, type Ref } from 'react';
+import { Plugin, AllSelection, TextSelection } from '@tiptap/pm/state';
 import { Button, Group } from '@mantine/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -35,20 +43,7 @@ import type { DocumentDraft } from './useDocument.ts';
 import styles from './BlockEditor.module.css';
 
 function encode(doc: Node) {
-  const lines: string[] = [];
-  for (let i = 0; i < doc.childCount; i++) {
-    const block = doc.child(i);
-    if (
-      block.type.name !== 'paragraph' ||
-      block.childCount > 1 ||
-      (block.firstChild && (!block.firstChild.isText || block.firstChild.marks.length))
-    ) {
-      return prefix + JSON.stringify(doc.toJSON());
-    }
-    lines.push(block.textContent);
-  }
-  const text = lines.join('\n');
-  return text.startsWith(prefix) ? prefix + JSON.stringify(doc.toJSON()) : text;
+  return prefix + JSON.stringify(doc.toJSON());
 }
 
 const commands = [
@@ -153,6 +148,7 @@ function Toolbar({ editor }: { editor: Editor }) {
 }
 
 type Props = {
+  startBody: Ref<() => void>;
   awareness?: Awareness;
   doc?: Doc;
   readOnly?: boolean;
@@ -160,18 +156,25 @@ type Props = {
   onChange: (patch: Partial<DocumentDraft>) => void;
 };
 
-export default function BlockEditor({ initial, onChange, doc, readOnly, awareness }: Props) {
-  const { slash, panel } = useSlash();
+export default function BlockEditor({ startBody, initial, onChange, doc, readOnly, awareness }: Props) {
+  const host = useRef<HTMLDivElement>(null);
+  const boards = useCan()('board');
+  const { slash, panel } = useSlash(boards);
   const editor = useEditor(
     {
       editable: !readOnly,
       extensions: [
         Markdown,
+        ...layoutExtensions,
+        Extension.create({
+          name: 'resizeTableEdges',
+          addProseMirrorPlugins: () => [new Plugin({ view: resizeView })],
+        }),
         slash,
         ...(awareness
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
-        ...(doc ? [boardExtension(doc), Collaboration.configure({ document: doc })] : []),
+        ...(doc ? [boardExtension(doc, boards), Collaboration.configure({ document: doc })] : []),
         StarterKit.configure({ ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -189,21 +192,75 @@ export default function BlockEditor({ initial, onChange, doc, readOnly, awarenes
         const snapshot = editor.state.doc;
         onChange({ content: () => encode(snapshot) });
       },
-      editorProps: { attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' } },
+      editorProps: {
+        handleKeyDown: blockKeys,
+        transformCopied: copyBlocks,
+        handlePaste: pasteBlocks,
+        attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' },
+      },
     },
-    [readOnly, doc],
+    [readOnly, doc, boards],
+  );
+  useEffect(() => {
+    if (!editor) return;
+    function selectBody(e: KeyboardEvent) {
+      if (
+        !editor ||
+        editor.isDestroyed ||
+        !editor.isEditable ||
+        e.defaultPrevented ||
+        !selectShortcut(e) ||
+        e.target !== document.body ||
+        document.querySelector('[role="dialog"],[role="menu"],[role="listbox"]')
+      )
+        return;
+      e.preventDefault();
+      const { view, state } = editor;
+      view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
+      view.focus();
+    }
+    document.addEventListener('keydown', selectBody);
+    return () => document.removeEventListener('keydown', selectBody);
+  }, [editor]);
+
+  useImperativeHandle(
+    startBody,
+    () => () => {
+      if (!editor?.isEditable || editor.isDestroyed) return;
+      const { state, view } = editor;
+      const first = state.doc.firstChild;
+      const tr = state.tr;
+      if (first?.type.name !== 'paragraph' || first.content.size || first.attrs.indent)
+        tr.insert(0, state.schema.nodes.paragraph!.create());
+      view.dispatch(tr.setSelection(TextSelection.create(tr.doc, 1)).setStoredMarks([]).scrollIntoView());
+      view.focus();
+    },
+    [editor],
   );
   if (!editor) return null;
   return (
     <>
       {!readOnly && (
-        <BubbleMenu editor={editor} options={{ placement: 'top', offset: 10 }}>
+        <BubbleMenu
+          editor={editor}
+          shouldShow={({ state, editor }) =>
+            editor.isFocused &&
+            !state.selection.empty &&
+            !(state.selection instanceof CellSelection) &&
+            !!state.doc.textBetween(state.selection.from, state.selection.to)
+          }
+          options={{ placement: 'top', offset: 10 }}
+        >
           <div className={styles.formatBar}>
             <Toolbar editor={editor} />
           </div>
         </BubbleMenu>
       )}
-      <EditorContent editor={editor} className={styles.body} />
+      <div ref={host} className={styles.blockHost}>
+        <EditorContent editor={editor} className={styles.body} />
+        {!readOnly && <TableTools host={host} editor={editor} />}
+        {!readOnly && <BlockHandle editor={editor} />}
+      </div>
       {panel}
     </>
   );

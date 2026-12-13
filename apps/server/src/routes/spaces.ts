@@ -1,3 +1,4 @@
+import { policy, check } from '../security/access.ts';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { RowDataPacket } from 'mysql2/promise';
 import type { RequestContext } from '../http/context.ts';
@@ -9,13 +10,21 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 export async function spaces(ctx: RequestContext) {
   const { user } = await requireSession(ctx);
   const db = ctx.stores.mysql;
+  if (!db && ctx.method === 'GET' && !ctx.params['id'])
+    return sendJson(ctx.res, 200, {
+      spaces: [],
+      admin: false,
+      denied: ['folders', 'space', 'join', 'members', 'share', 'restore', 'board'],
+    });
   if (!db) throw errors.notFound('空间');
   const data = ctx.method === 'POST' ? await readJsonBody(ctx.req, 4096) : {};
   if (!data || typeof data !== 'object') throw errors.validation('参数错误', []);
   const { op, name, token, role, email } = data as Record<string, unknown>;
+  const access = await policy(ctx, user.id);
   const space = ctx.params['id'];
   if (!space) {
     if (op === 'create') {
+      check(access, 'space');
       if (typeof name !== 'string' || !name.trim() || name.length > 80)
         throw errors.validation('请输入空间名（最多 80 字）', []);
       const id = randomUUID();
@@ -23,6 +32,7 @@ export async function spaces(ctx: RequestContext) {
       return sendJson(ctx.res, 201, { id });
     }
     if (op === 'join' && typeof token === 'string') {
+      check(access, 'join');
       const conn = await db.getConnection();
       try {
         await conn.beginTransaction();
@@ -54,8 +64,9 @@ export async function spaces(ctx: RequestContext) {
       WHERE s.owner_id=? OR m.user_id IS NOT NULL ORDER BY s.name`,
       [user.id, user.id, user.id],
     );
-    return sendJson(ctx.res, 200, { spaces, admin: user.id === ctx.config.adminUserId });
+    return sendJson(ctx.res, 200, { spaces, ...access });
   }
+  check(access, 'members');
   const [owned] = await db.execute<RowDataPacket[]>('SELECT id FROM spaces WHERE id=? AND owner_id=?', [
     space,
     user.id,

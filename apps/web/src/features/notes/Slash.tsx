@@ -13,6 +13,8 @@ import {
   ListChecks,
   Quote,
   PenTool,
+  Columns2,
+  Table2,
   CodeXml,
   Pilcrow,
   Minus,
@@ -38,6 +40,24 @@ const options: Item[] = [
     keywords: 'board canvas whiteboard drawing',
     hint: '',
     apply: (c) => c.insertContent({ type: 'inlineBoard', attrs: { id: crypto.randomUUID() } }),
+  },
+  {
+    name: '表格',
+    icon: Table2,
+    keywords: 'table grid 表格 行列',
+    hint: '3 × 3',
+    apply: (c) => c.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
+  },
+  {
+    name: '左右分栏',
+    icon: Columns2,
+    keywords: 'columns layout 双栏 两列',
+    hint: '',
+    apply: (c) =>
+      c.insertContent({
+        type: 'columns',
+        content: [1, 2].map(() => ({ type: 'column', content: [{ type: 'paragraph' }] })),
+      }),
   },
   {
     name: '一级标题',
@@ -94,8 +114,26 @@ const options: Item[] = [
   { name: '斜体', icon: Italic, keywords: 'italic', hint: '', apply: (c) => c.toggleItalic() },
   { name: '删除线', icon: Strikethrough, keywords: 'strike', hint: '', apply: (c) => c.toggleStrike() },
 ];
+function matches(item: Item, raw: string) {
+  const query = raw
+    .normalize('NFKC')
+    .trim()
+    .toLowerCase()
+    .replace(/^\+(?=.)/, '');
+  if (!query) return true;
+  if (/^#+$/.test(query)) return item.hint === query;
+  if (item.hint === query) return true;
+  if (query === '+' || query === '*') return item.icon === List;
+  if (query === '**') return item.icon === Bold;
+  if (query === '~~') return item.icon === Strikethrough;
+  if (query === '__') return item.icon === Bold;
+  if (query === '_') return item.icon === Italic;
+  if (query === '[') return item.icon === ListChecks;
+  if (query === '--') return item.icon === Minus;
+  return item.name.includes(query) || item.keywords.split(' ').some((word) => word.startsWith(query));
+}
 type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
-export function useSlash() {
+export function useSlash(boards: boolean) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const slash = useMemo(
     () =>
@@ -124,8 +162,9 @@ export function useSlash() {
               items: ({ query }) =>
                 options.filter(
                   (item) =>
-                    (item.icon !== PenTool || editor.schema.nodes.inlineBoard) &&
-                    (item.name + ' ' + item.keywords).includes(query.toLowerCase()),
+                    (item.icon !== Table2 || !editor.isActive('table')) &&
+                    (item.icon !== PenTool || (boards && editor.schema.nodes.inlineBoard)) &&
+                    matches(item, query),
                 ),
               command: ({ editor, range, props }) =>
                 props.apply(editor.chain().focus().deleteRange(range)).run(),
@@ -183,7 +222,7 @@ export function useSlash() {
           ];
         },
       }),
-    [],
+    [boards],
   );
   useEffect(() => {
     popup?.host.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });

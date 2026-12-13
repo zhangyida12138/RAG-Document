@@ -5,6 +5,9 @@ import { Route, Routes } from 'react-router-dom';
 import { LoginPage } from '../features/auth/LoginPage.tsx';
 import { RequireAuth } from '../features/auth/session.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
+const TrashPage = lazy(() => import('../pages/TrashPage.tsx'));
+const LibraryPage = lazy(() => import('../pages/LibraryPage.tsx'));
+const AdminPage = lazy(() => import('../pages/AdminPage.tsx'));
 const WorkspacePage = lazy(async () => ({
   default: (await import('../pages/WorkspacePage.tsx')).WorkspacePage,
 }));
@@ -31,6 +34,36 @@ export function AppRouter() {
               }
             >
               <WorkspacePage />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/admin"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<Loader />}>
+              <AdminPage />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/library"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<Loader />}>
+              <LibraryPage />
+            </Suspense>
+          </RequireAuth>
+        }
+      />
+      <Route
+        path="/trash"
+        element={
+          <RequireAuth>
+            <Suspense fallback={<Loader />}>
+              <TrashPage />
             </Suspense>
           </RequireAuth>
         }

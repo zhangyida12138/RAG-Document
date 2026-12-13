@@ -24,7 +24,7 @@ type NoteResponse = {
 };
 
 export const spaceId = new URLSearchParams(location.search).get('space');
-const listPath = spaceId ? '/api/notes?space='+encodeURIComponent(spaceId) : '/api/notes';
+const listPath = spaceId ? '/api/notes?space=' + encodeURIComponent(spaceId) : '/api/notes';
 
 /** GET /api/notes：本人未归档文档，服务端按 parentId + sortOrder 返回树顺序。 */
 export async function listNotes(): Promise<NoteSummary[]> {
@@ -33,16 +33,25 @@ export async function listNotes(): Promise<NoteSummary[]> {
 }
 
 /** GET /api/notes/:id */
-export async function getNote(id: string): Promise<NoteRecord> {
-  const body = await requestJson<NoteResponse>(`/api/notes/${encodeURIComponent(id)}`, {
-    method: 'GET',
-  });
+export async function getNote(id: string, exporting = false): Promise<NoteRecord> {
+  const body = await requestJson<NoteResponse>(
+    `/api/notes/${encodeURIComponent(id)}${exporting ? '?export=1' : ''}`,
+    {
+      method: 'GET',
+    },
+  );
   return body.note;
 }
 
 /** POST /api/notes：省略字段时服务端补缺省标题与空正文。 */
-export async function createNote(input: Partial<CreateNoteRequest> = {}): Promise<NoteRecord> {
-  const body = await postJson<NoteResponse>(listPath, input);
+export async function createNote(
+  input: Partial<CreateNoteRequest> = {},
+  imported = false,
+): Promise<NoteRecord> {
+  const body = await postJson<NoteResponse>(
+    listPath + (imported ? (spaceId ? '&' : '?') + 'import=1' : ''),
+    input,
+  );
   return body.note;
 }
 
@@ -67,6 +76,9 @@ function describeValidationError(error: ApiError): string {
 export function describeNoteError(error: unknown): string {
   if (error instanceof ApiError) {
     switch (error.code) {
+      case 'INTERNAL_ERROR':
+      case 'FORBIDDEN':
+        return error.message;
       case 'NOTE_NOT_FOUND':
         return '文档不存在或已被删除。';
       case 'NOTE_TREE_INVALID':
@@ -90,4 +102,14 @@ export function describeNoteError(error: unknown): string {
     }
   }
   return '操作失败，请稍后重试。';
+}
+
+export function changeNode(input: {
+  op: 'rename' | 'create' | 'archive' | 'move';
+  id?: string;
+  name?: string;
+  parentId?: string | null;
+  index?: number;
+}) {
+  return postJson('/api/nodes' + (spaceId ? '?space=' + encodeURIComponent(spaceId) : ''), input);
 }
