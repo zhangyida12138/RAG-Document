@@ -375,19 +375,19 @@ export function imageCache(assets: Y.Map<Uint8Array>, schedule: () => void) {
     },
   };
 }
-export async function prepareImage(file: File) {
+export async function prepareImage(file: File, maxBytes = 300000) {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 12 * 1024 * 1024)
     throw Error('请选择 12 MiB 以内的 PNG、JPEG 或 WebP 图片');
   const source = await createImageBitmap(file);
   try {
     const canvas = document.createElement('canvas');
-    for (const edge of [1800, 1280, 960, 640]) {
+    for (const edge of [1800, 1280, 960, 640, ...(maxBytes < 300000 ? [540, 480, 400, 320, 240, 160] : [])]) {
       const ratio = Math.min(1, edge / Math.max(source.width, source.height));
       canvas.width = Math.max(1, Math.round(source.width * ratio));
       canvas.height = Math.max(1, Math.round(source.height * ratio));
       canvas.getContext('2d')!.drawImage(source, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.84));
-      if (blob && blob.size <= 300000)
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', maxBytes < 300000 && edge <= 960 ? 0.72 : 0.84));
+      if (blob && blob.size <= maxBytes)
         return {
           bytes: new Uint8Array(await blob.arrayBuffer()),
           width: canvas.width,

@@ -70,6 +70,16 @@ const schema = getSchema([
   columns,
   column,
   inlineBoard,
+  Node.create({
+    name: 'image', inline: true, group: 'inline', atom: true,
+    addAttributes: () => ({
+      src: { default: '', validate(value: unknown) {
+        if (typeof value !== 'string' || !/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(value))
+          throw new RangeError('内嵌图片无效');
+      } },
+      alt: { default: '', validate: 'string' },
+    }),
+  }),
   StarterKit, TextStyle, Color,
   TaskList,
   TaskItem.configure({ nested: true }),

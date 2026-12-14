@@ -14,8 +14,8 @@ type Entry = { name: string; error?: string; data?: string };
 function reason(path: string, size: number) {
   if (path.length > 512 || /^(\/|[a-z]:)|[\x00-\x1f\ufffd]/i.test(path) || path.split('/').includes('..'))
     return '文件路径无效';
-  if (!/\.(md|markdown|txt|csv|tsv|html?|docx)$/i.test(path)) return '不支持此文件格式';
-  if (size > (/\.docx$/i.test(path) ? 10 : 1) * mb) return '文件超过单篇大小限制';
+  if (!/\.(md|markdown|txt|csv|tsv|html?|docx|png|jpe?g|webp)$/i.test(path)) return '不支持此文件格式';
+  if (size > (/\.(png|jpe?g|webp)$/i.test(path) ? 12 : /\.docx$/i.test(path) ? 10 : 1) * mb) return '文件超过单篇大小限制';
   if (!size) return '文件为空';
   return '';
 }

@@ -1,4 +1,5 @@
 import { InkMenu } from './InkMenu.tsx';
+import { DocumentOutline } from './DocumentOutline.tsx';
 import { HighlightCode } from './HighlightCode.ts';
 import { TextStyle, Color } from '@tiptap/extension-text-style';
 import { resizeView } from './tableResize.ts';
@@ -265,6 +266,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
       )}
       <div ref={host} className={styles.blockHost}>
         <EditorContent editor={editor} className={styles.body} />
+        <DocumentOutline editor={editor} />
         {!readOnly && <TableTools host={host} editor={editor} />}
         {!readOnly && <BlockHandle editor={editor} />}
       </div>

@@ -6,7 +6,7 @@ import type { UseDocumentResult } from './useDocument.ts';
 import type { parseFile } from './markdown.ts';
 
 type Parsed = Awaited<ReturnType<typeof parseFile>>;
-type Row = { name: string; file?: File; error?: string };
+type Row = { images?: Map<string, File>; name: string; file?: File; error?: string };
 type Entry = { name: string; data?: string; error?: string };
 async function unpack(file: File): Promise<Row[]> {
   const kind = file.name.toLowerCase().endsWith('.zip')
@@ -16,13 +16,19 @@ async function unpack(file: File): Promise<Row[]> {
       : 'tar.gz';
   if (file.size > 20 * 1024 * 1024) throw Error('压缩包不能超过 20 MiB');
   const { files } = await postJson<{ files: Entry[] }>('/api/import/unpack?format=' + kind, file);
-  return files.map(({ name, data, error }) => {
+  const images = new Map<string, File>();
+  const rows: Row[] = files.map(({ name, data, error }) => {
     if (!data) return { name, error: error || '文件为空' };
     const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
-    return { name, file: new File([bytes], name.split('/').pop()!) };
+    const ext = /\.(png|jpe?g|webp)$/i.exec(name)?.[1]?.toLowerCase();
+    const type = ext ? 'image/' + (ext === 'jpg' ? 'jpeg' : ext) : '';
+    const file = new File([bytes], name.split('/').pop()!, { type });
+    if (ext) images.set(name.split('/').filter(p => p && p !== '.').join('/'), file);
+    return { name, file, images };
   });
+  return rows.filter(row => !row.file?.type.startsWith('image/'));
 }
 export function ImportPanel({
   doc,
@@ -66,7 +72,7 @@ export function ImportPanel({
       const first = files[0]!;
       if (archive) {
         const entries = await unpack(first);
-        if (!entries.length) throw Error('压缩包中没有文件');
+        if (!entries.length) throw Error('压缩包中没有可导入的文档');
         setRows(entries);
         setDone(entries.every((row) => !!row.error));
         return;
@@ -95,7 +101,7 @@ export function ImportPanel({
         let error = row.error;
         if (row.file) {
           try {
-            const { title, content } = await parseFile(row.file);
+            const { title, content } = await parseFile(row.file, row.name, row.images);
             let name = title.trim();
             if (!name || name.length > 200) throw Error('文件名需为 1 至 200 字');
             for (let i = 2; names.has(name); i++) name = title.slice(0, 190) + ' (' + i + ')';
@@ -121,6 +127,7 @@ export function ImportPanel({
   return (
     <Stack>
       <Text size="sm">可多选 Word、Markdown、TXT、HTML、CSV、TSV，或选择一个 ZIP、TAR、TAR.GZ 压缩包。</Text>
+      <Text size="sm">Markdown 可用相对路径引用包内 PNG、JPEG、WebP 图片（每张最多 12 MiB），例如 ![示例](image/a.png)。图片压缩后计入正文大小。</Text>
       <Text size="xs" c="dimmed">
         压缩包最大 20 MiB，解包上限 32 MiB，最多 200 个文件。Word 最大 10 MiB，其他文档最大 1 MiB。文本请使用
         UTF-8。
@@ -148,14 +155,17 @@ export function ImportPanel({
           />
           {single.warning && <Alert color="orange">{single.warning}</Alert>}
           <Text size="xs" c="dimmed">
-            内容预览 · 最多显示 1400 字
+            导入效果预览
           </Text>
-          <Text
-            size="sm"
-            style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', maxHeight: 240, overflow: 'auto' }}
-          >
-            {single.preview}
-          </Text>
+          <div className="import-preview" ref={single.preview} inert />
+          <style>{`
+            .import-preview { overflow:auto; max-height:320px; overflow-wrap:anywhere; white-space:pre-wrap; }
+            .import-preview table { border-collapse:collapse; }
+            .import-preview td,.import-preview th { border:1px solid var(--mantine-color-default-border); padding:4px 10px; }
+            .import-preview p { margin: 0 0 0.4em; min-height:1em; }
+            .import-preview th { background:var(--mantine-color-default-hover); }
+            .import-preview blockquote { border-left:3px solid #999; padding-left:12px; }
+          `}</style>
           <Button
             loading={busy}
             disabled={doc.creating || !single.title.trim() || single.title.length > 200}

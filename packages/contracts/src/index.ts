@@ -12,6 +12,29 @@ export const DISPLAY_NAME_MAX_LENGTH = 40;
 
 export const NOTE_TITLE_MAX_LENGTH = 200;
 export const NOTE_CONTENT_MAX_LENGTH = 200_000;
+// Reserve space for JSON escaping and collaborative edits below the 1 MiB request limit.
+export const NOTE_IMAGE_MAX_LENGTH = 700_000;
+
+function fitsRichDocument(raw: string) {
+  const prefix = 'ragdoc:tiptap:1\n';
+  if (!raw.startsWith(prefix) || raw.length > NOTE_CONTENT_MAX_LENGTH + NOTE_IMAGE_MAX_LENGTH) return false;
+  let imageChars = 0;
+  try {
+    const doc = JSON.parse(raw.slice(prefix.length));
+    if (doc?.type !== 'doc') return false;
+    const pending = [doc];
+    while (pending.length) {
+      const node = pending.pop();
+      if (node?.type === 'image' && typeof node.attrs?.src === 'string' &&
+          /^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(node.attrs.src))
+        imageChars += node.attrs.src.length;
+      if (Array.isArray(node?.content)) for (const child of node.content) pending.push(child);
+    }
+    return raw.length - imageChars <= NOTE_CONTENT_MAX_LENGTH;
+  } catch {
+    return false;
+  }
+}
 /** 标题留空时的缺省值（编辑器里清空标题也回落到这里）。 */
 export const NOTE_DEFAULT_TITLE = '无标题文档';
 /**
@@ -278,7 +301,7 @@ function checkNoteTitle(raw: string | undefined, errors: FieldError[]): string |
 
 function checkNoteContent(raw: string | undefined, errors: FieldError[]): string | undefined {
   if (raw === undefined) return undefined;
-  if (raw.length > NOTE_CONTENT_MAX_LENGTH) {
+  if (raw.length > NOTE_CONTENT_MAX_LENGTH && !fitsRichDocument(raw)) {
     errors.push({ field: 'content', message: `正文最长 ${NOTE_CONTENT_MAX_LENGTH} 个字符` });
     return undefined;
   }

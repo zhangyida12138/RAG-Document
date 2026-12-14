@@ -90,61 +90,61 @@ async function word(bytes: Uint8Array) {
     throw Error('无法读取 Word 文档，请使用未加密的 .docx，正文 XML 不超过 4 MiB');
   }
 }
-function structured(root: Element | DocumentFragment, docx: boolean) {
-  const content: JSONContent[] = [];
-  const text = (el: Element) =>
-    docx
-      ? Array.from(el.getElementsByTagNameNS('*', 't'), (n) => n.textContent).join('')
-      : (el.textContent ?? '');
-  const children = (el: Element, name: string) => Array.from(el.children).filter((c) => c.localName === name);
-  function visit(el: Node) {
-    if (el.nodeType === 3) {
-      if (!docx && el.textContent?.trim()) content.push(paragraph(el.textContent.trim()));
-      return;
-    }
-    if (!(el instanceof Element)) return;
-    const tag = el.localName;
-    if (['script', 'style', 'noscript', 'iframe', 'object', 'svg', 'template', 'head'].includes(tag)) return;
-    if (tag === (docx ? 'tbl' : 'table')) {
-      const rows = docx ? children(el, 'tr') : Array.from((el as HTMLTableElement).rows);
-      if (rows.length)
-        content.push(
-          table(
-            rows.map((r) =>
-              Array.from(r.children)
-                .filter((c) => ['tc', 'td', 'th'].includes(c.localName))
-                .map(text),
-            ),
-            !docx && !!rows[0]?.querySelector('th'),
-          ),
-        );
-      return;
-    }
-    if (tag === 'p' || (!docx && /^(h[1-6]|pre|li|blockquote)$/.test(tag))) {
-      const t = text(el);
-      const style = docx ? (el.getElementsByTagNameNS('*', 'pStyle')[0]?.getAttribute('w:val') ?? '') : tag;
-      const level = /^(?:heading|标题|h)\s*([1-6])$/i.exec(style);
-      const block = paragraph(t);
-      if (level) {
-        block.type = 'heading';
-        block.attrs = { level: Number(level[1]) };
+function wordBlocks(body: Element) {
+  const children = (el: Element, name: string) => Array.from(el.children).filter(c => c.localName === name);
+  function blocks(parent: Element): JSONContent[] {
+    const result: JSONContent[] = [];
+    for (const el of parent.children) {
+      if (el.localName === 'tbl') {
+        const rows = children(el, 'tr').map(row => children(row, 'tc'));
+        const grid = table(rows.map(row => row.map(() => '')), false);
+        rows.forEach((row, i) => row.forEach((cell, j) => {
+          const content = blocks(cell);
+          if (content.length) grid.content![i]!.content![j]!.content = content;
+        }));
+        result.push(grid);
+        continue;
       }
-      content.push(block);
-      return;
+      if (el.localName !== 'p') continue;
+      const props = children(el, 'pPr')[0];
+      const style = props?.getElementsByTagNameNS('*', 'pStyle')[0]?.getAttribute('w:val') ?? '';
+      const level = /^(?:heading|标题|h)\s*([1-6])$/i.exec(style)?.[1];
+      const block = paragraph('');
+      if (level || style === 'Title') {
+        block.type = 'heading';
+        block.attrs = { level: Number(level ?? 1) };
+      }
+      for (const run of el.getElementsByTagNameNS('*', 'r')) {
+        const marks: NonNullable<JSONContent['marks']> = [];
+        const format = children(run, 'rPr')[0];
+        for (const [tag, type] of Object.entries({ b:'bold', i:'italic', u:'underline', strike:'strike' })) {
+          const flag = format && children(format, tag)[0];
+          if (flag && !/^(0|false|none|off)$/.test(flag.getAttribute('w:val') ?? '')) marks.push({ type });
+        }
+        for (const child of run.children) {
+          if (['br', 'cr'].includes(child.localName)) block.content!.push({ type:'hardBreak' });
+          const text = child.localName === 'tab' ? '\t' : child.localName === 't' ? child.textContent : '';
+          if (text) block.content!.push({ type:'text', text, marks });
+        }
+      }
+      if (props?.getElementsByTagNameNS('*', 'numPr').length && !level) {
+        if (result.at(-1)?.type !== 'bulletList') result.push({ type:'bulletList', content:[] });
+        result.at(-1)!.content!.push({ type:'listItem', content:[block] });
+      } else result.push(block);
     }
-    for (const c of el.childNodes) visit(c);
+    return result;
   }
-  for (const c of root.childNodes) visit(c);
-  return content;
+  return blocks(body);
 }
+
 export async function importContent(file: File, ext: string) {
   const bytes = new Uint8Array(await file.arrayBuffer());
   let raw = '',
     warning = '',
     blocks: JSONContent[] | undefined;
   if (ext === 'docx') {
-    blocks = structured(await word(bytes), true);
-    warning = '保留正文、常见标题和基础表格。图片、批注、页眉页脚及复杂排版不会导入。';
+    blocks = wordBlocks(await word(bytes));
+    warning = '保留标题、常见文字样式和表格，编号列表转为项目符号。图片、批注、页眉页脚及复杂排版不会导入。';
   } else {
     try {
       raw = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/\r\n?/g, '\n');
@@ -158,16 +158,8 @@ export async function importContent(file: File, ext: string) {
       blocks = [delimited(raw, ext === 'csv' ? ',' : '\t')];
       warning = '首行用作表头，所有单元格按文本导入。';
     }
-    if (ext === 'html' || ext === 'htm') {
-      const template = document.createElement('template');
-      template.innerHTML = raw;
-      template.content
-        .querySelectorAll('script,style,iframe,noscript,object,svg,template')
-        .forEach((n) => n.remove());
-      template.content.querySelectorAll('br').forEach((n) => n.replaceWith('\n'));
-      blocks = structured(template.content, false);
-      warning = '提取正文、标题和基础表格。脚本、链接地址、图片及网页样式不会导入。';
-    }
+    if (ext === 'html' || ext === 'htm')
+      warning = '保留常见排版和表格，移除脚本、外部资源及网页样式。';
   }
   if (blocks) {
     if (!blocks.length) throw Error('未找到可导入的正文');

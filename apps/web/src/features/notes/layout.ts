@@ -92,6 +92,18 @@ export const layout = Extension.create({
   },
 });
 export const layoutExtensions = [
+  Node.create({
+    name: 'image', inline: true, group: 'inline', atom: true,
+    addAttributes: () => ({ src: { default: '' }, alt: { default: '' } }),
+    parseMarkdown: token => ({ type: 'image', attrs: { src: token.href, alt: token.text ?? '' } }),
+    renderMarkdown: node => '![' + String(node.attrs?.alt ?? '').replaceAll(']', '\\]') + '](' + node.attrs?.src + ')',
+    renderHTML: ({ node }) => {
+      const { src, alt } = node.attrs;
+      if (typeof src !== 'string' || !/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(src))
+        return ['span', '图片无效'];
+      return ['img', { src, alt: String(alt), style: 'max-width:100%;height:auto' }];
+    },
+  }),
   layout,
   columns,
   column,
