@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
 import { audienceJoins, canRead, role } from './store/visibility.ts';
@@ -99,8 +100,9 @@ const schema = getSchema([
 const rich = 'ragdoc:tiptap:1\n';
 const board = 'ragdoc:canvas:1';
 function initial(text: string) {
-  if (text === board) return new Y.Doc();
-  if (text.startsWith(rich)) {
+  if (text.startsWith(MARKDOWN_PREFIX)) text = text.slice(MARKDOWN_PREFIX.length);
+  else if (text === board) return new Y.Doc();
+  else if (text.startsWith(rich)) {
     try {
       const doc = schema.nodeFromJSON(JSON.parse(text.slice(rich.length)));
       doc.check();
@@ -292,7 +294,8 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       const row = rows[0]!;
       const doc = row.snapshot ? new Y.Doc() : initial(row.content);
       if (row.snapshot) Y.applyUpdate(doc, row.snapshot);
-      if (!data && row.content !== board) {
+      const markdown = row.content.startsWith(MARKDOWN_PREFIX);
+      if (!data && row.content !== board && !markdown) {
         repair = identify(doc);
         if (repair) {
           const projection = rich + JSON.stringify(yDocToProsemirrorJSON(doc, 'default'));
@@ -324,7 +327,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
           return;
         }
         if (row.content !== board) {
-          repair = identify(doc);
+          if (!markdown) repair = identify(doc);
           const json = yDocToProsemirrorJSON(doc, 'default');
           const parsed = schema.nodeFromJSON(json);
           parsed.check();
@@ -343,7 +346,13 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
           for (const key of doc.share.keys()) {
             if (key.startsWith('board:')) validateBoard(doc, key);
           }
-          const projection = rich + JSON.stringify(json);
+          if (markdown) parsed.forEach(node => {
+            if (node.type.name !== 'paragraph') throw new RangeError();
+            node.forEach(child => { if (!child.isText || child.marks.length) throw new RangeError(); });
+          });
+          const projection = markdown
+            ? MARKDOWN_PREFIX + parsed.textBetween(0, parsed.content.size, '\n')
+            : rich + JSON.stringify(json);
           if (projection.length > 1000000) throw new RangeError();
           await db.execute('UPDATE notes SET content=?, updated_at=UTC_TIMESTAMP(3) WHERE id=?', [
             projection,

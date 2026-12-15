@@ -89,6 +89,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
   const [confirm, setConfirm] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
+  const [width, setWidth] = useLocalStorage({ key: 'ragdoc.sidebar.width', defaultValue: SIDEBAR_WIDTH });
+  const [resizing, setResizing] = useState(false);
   const [navbarCollapsed, setNavbarCollapsed] = useLocalStorage({
     key: 'ragdoc.sidebar.hidden',
     defaultValue: false,
@@ -152,6 +154,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
   const tree = can('read') && (
     <DocumentTree
       readOnly={readOnly}
+      onPage={(title, content) => doc.createWith(title, content)}
       onChild={(id) => doc.createWith('无标题文档', '', id)}
       beforeDelete={async () => (await doc.saveNow()) && (await settleChanges())}
       notes={doc.notes}
@@ -185,10 +188,11 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
       <AppShell
         header={{ height: HEADER_HEIGHT }}
         navbar={{
-          width: SIDEBAR_WIDTH,
+          width: 'clamp(270px, ' + width + 'px, 60vw)',
           breakpoint: 'md',
           collapsed: { mobile: true, desktop: navbarCollapsed },
         }}
+        transitionDuration={resizing ? 0 : 200}
         padding={0}
       >
         <AppShell.Header className={classes.header} withBorder={false}>
@@ -236,6 +240,19 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
 
         <AppShell.Navbar className={classes.navbar} p="sm">
           {isMobile ? null : tree}
+          <div role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical"
+            className={classes.resize}
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              setResizing(true);
+            }}
+            onPointerMove={e => {
+              if (resizing && e.currentTarget.hasPointerCapture(e.pointerId))
+                setWidth(Math.max(SIDEBAR_WIDTH, Math.min(e.clientX, window.innerWidth * 0.6)));
+            }}
+            onLostPointerCapture={() => setResizing(false)}
+          />
         </AppShell.Navbar>
 
         <AppShell.Main style={{ height: '100dvh', minHeight: '100dvh', overflow: 'hidden' }}>

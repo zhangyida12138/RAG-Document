@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { DOMParser as PMParser, DOMSerializer } from '@tiptap/pm/model';
 import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { pack, type Format } from './archives.ts';
@@ -209,7 +210,7 @@ export async function downloadDocuments(ids: string[], format: Format = 'auto') 
   for (const id of ids) {
     const saved = await getNote(id, true);
     if (saved.archivedAt || saved.content === 'ragdoc:canvas:1') throw Error('页面已归档或不支持 Markdown');
-    const md = manager.serialize(readDocument(schema, saved.content).toJSON());
+    const md = saved.content.startsWith(MARKDOWN_PREFIX) ? saved.content.slice(MARKDOWN_PREFIX.length) : manager.serialize(readDocument(schema, saved.content).toJSON());
     const base =
       ((saved.name ?? saved.title)
         .replace(/[^\p{L}\p{N} ._-]/gu, '_')

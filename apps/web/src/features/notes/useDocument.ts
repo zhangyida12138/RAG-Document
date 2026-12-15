@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { NOTE_DEFAULT_TITLE } from '@ragdoc/contracts';
@@ -80,6 +81,7 @@ function upsertSummary(list: readonly NoteSummary[], note: NoteRecord): NoteSumm
       ? { mine: note.mine, visible: note.visible, published: note.published, spaceId: note.spaceId }
       : {}),
     name: note.name,
+    markdown: note.content.startsWith(MARKDOWN_PREFIX),
     board: note.content === 'ragdoc:canvas:1',
     id: note.id,
     title: note.title,

@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { useDocumentClick } from './useDocumentClick.ts';
 import { message, ErrorMessage } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
@@ -17,6 +18,7 @@ import {
   Ellipsis,
   Pencil,
   Trash2,
+  FileCode,
   FileText,
   PenTool,
   RotateCw,
@@ -44,6 +46,7 @@ export type DocumentTreeProps = {
   onChild: (id: string) => void;
   beforeDelete: () => Promise<boolean>;
   onSelect: (id: string) => void;
+  onPage: (title: string, content: string) => void;
   onCreate: () => void;
   onRetry: () => void;
   /** 拖拽落位后调用：parentId 为 null 表示顶层，index 为目标父级子列表里的插入位置。 */
@@ -158,6 +161,7 @@ export function DocumentTree({
   onSelect,
   onChild,
   beforeDelete,
+  onPage,
   onCreate,
   onRetry,
   onMove,
@@ -186,6 +190,7 @@ export function DocumentTree({
     setFolded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
   }
   const [menu, setMenu] = useState<string | null>(null);
+  const [point, setPoint] = useState<{ x: number; y: number }>();
   const [dialog, setDialog] = useState<{ op: 'rename' | 'create' | 'archive'; note?: NoteSummary } | null>(
     null,
   );
@@ -285,7 +290,23 @@ export function DocumentTree({
   }
 
   return (
-    <Stack gap="sm" className={classes.tree}>
+    <Stack gap="sm" className={classes.tree} onContextMenu={event => {
+      if (readOnly || !can('create') || (event.target as Element).closest('input,button,[data-tree-row],[role=menu]')) return;
+      event.preventDefault();
+      setPoint({ x: event.clientX, y: event.clientY });
+    }}>
+      <Menu opened={!!point} onClose={() => setPoint(undefined)} position="bottom-start" offset={0}>
+        <Menu.Target>
+          <span style={{ position: 'fixed', left: point?.x, top: point?.y }} />
+        </Menu.Target>
+        <Menu.Dropdown>
+          <Menu.Item leftSection={<FileText size={16} />} onClick={onCreate}>新建文档</Menu.Item>
+          {can('board') && <Menu.Item leftSection={<PenTool size={16} />}
+            onClick={() => onPage('无标题画板', 'ragdoc:canvas:1')}>新建画板</Menu.Item>}
+          <Menu.Item leftSection={<FileCode size={16} />}
+            onClick={() => onPage('无标题 Markdown', MARKDOWN_PREFIX)}>新建 Markdown</Menu.Item>
+        </Menu.Dropdown>
+      </Menu>
       <Group justify="space-between" gap="xs" wrap="nowrap" className={classes.treeHeader}>
         <UnstyledButton
           aria-expanded={!collapsed.has('root')}
@@ -397,7 +418,7 @@ export function DocumentTree({
                 return (
                   <div
                     key={row.note.id}
-                    className={classes.branch}
+                    data-tree-row="" className={classes.branch}
                     data-drop={drop}
                     onDragOver={event => handleDragOver(event, row)}
                     onDrop={event => handleDrop(event, row)}
@@ -442,6 +463,8 @@ export function DocumentTree({
                           <Pin size={16} aria-label="已置顶" color="var(--mantine-primary-color-filled)" />
                         ) : item.folder ? (
                           <Folder size={16} />
+                        ) : row.note.markdown ? (
+                          <FileCode size={16} aria-label="Markdown" />
                         ) : row.note.board ? (
                           <PenTool size={16} />
                         ) : (

@@ -56,3 +56,12 @@
 .drawerTree {
   height: calc(100dvh - 108px);
 }
+
+.resize {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 6px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resize:hover, .resize:active { background: var(--mantine-primary-color-light-hover); }

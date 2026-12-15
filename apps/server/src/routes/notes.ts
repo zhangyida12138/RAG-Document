@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { audienceJoins, canRead, canManage, role } from '../store/visibility.ts';
 import { policy, check } from '../security/access.ts';
 /**
@@ -97,7 +98,7 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
     if (ctx.url.searchParams.has('references')) {
       const [notes] = await ctx.stores.mysql.execute(
         `SELECT n.id,n.title,k.name,k.space_id AS spaceId,s.name AS space,
-          n.content='ragdoc:canvas:1' AS board
+          n.content='ragdoc:canvas:1' AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown
          FROM knowledge_nodes k JOIN notes n ON n.id=k.note_id JOIN users v ON v.id=?
          LEFT JOIN spaces s ON s.id=k.space_id ${audienceJoins}
          WHERE ${canRead} AND k.archived_at IS NULL AND n.archived_at IS NULL
@@ -106,7 +107,7 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
     }
     const [notes] = await ctx.stores.mysql.execute(
       `SELECT k.id,k.name,COALESCE(n.title,k.name) AS title,k.note_id IS NULL AS folder,
-      pub.visible,pub.published,${canManage} AS mine,(n.content='ragdoc:canvas:1') AS board,
+      pub.visible,pub.published,${canManage} AS mine,(n.content='ragdoc:canvas:1') AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown,
       org.state AS organization,(pub.author_id=v.id OR k.owner_id=v.id) AS canOrganize,
       IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
       k.created_at AS createdAt,COALESCE(n.updated_at,k.created_at) AS updatedAt,
@@ -140,7 +141,7 @@ export async function handleCreateNote(ctx: RequestContext): Promise<void> {
   if (access.denied.includes('board') && containsBoard(validation.value.content)) check(access, 'board');
   if (
     ctx.url.searchParams.has('import') ||
-    (validation.value.content && validation.value.content !== 'ragdoc:canvas:1')
+    (validation.value.content && validation.value.content !== 'ragdoc:canvas:1' && validation.value.content !== MARKDOWN_PREFIX)
   )
     check(access, 'import');
   const spaceId = ctx.url.searchParams.get('space');
@@ -212,7 +213,7 @@ export async function handleGetNote(ctx: RequestContext): Promise<void> {
     if (reference) {
       const preview = reference === 'thumbnail';
       const [targets] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
-        `SELECT n.id,n.title,k.name,k.space_id AS spaceId,n.content='ragdoc:canvas:1' AS board
+        `SELECT n.id,n.title,k.name,k.space_id AS spaceId,n.content='ragdoc:canvas:1' AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown
           ${preview ? ",n.content,IF(n.content='ragdoc:canvas:1',states.snapshot,NULL) AS snapshot" : ''}
          FROM knowledge_nodes k JOIN notes n ON n.id=k.note_id JOIN users v ON v.id=?
          ${audienceJoins}

@@ -15,7 +15,6 @@ import {
   MonitorSmartphone,
   Link2,
   Ellipsis,
-  PenTool,
   Shield,
 } from 'lucide-react';
 import { settleChanges } from './live.ts';
@@ -268,23 +267,15 @@ export function Actions({
                 <Menu.Divider />
               </>
             )}
-            {(canImport || canExport || (canCreate && can('board'))) && (
+            {(canImport || canExport) && (
               <>
                 <Menu.Label>文件</Menu.Label>
-                {canCreate && can('board') && (
-                  <Menu.Item leftSection={<PenTool size={16} />} disabled={readOnly} onClick={board}>
-                    新建画板
-                  </Menu.Item>
-                )}
-
-                {(canImport || canExport) && (
-                  <Menu.Item
-                    leftSection={<ArrowLeftRight size={16} />}
-                    onClick={() => setPanel(canExport ? '导出' : '导入')}
-                  >
-                    {canImport && canExport ? '导入导出' : canImport ? '导入文件' : '导出文件'}
-                  </Menu.Item>
-                )}
+                <Menu.Item
+                  leftSection={<ArrowLeftRight size={16} />}
+                  onClick={() => setPanel(canExport ? '导出' : '导入')}
+                >
+                  {canImport && canExport ? '导入导出' : canImport ? '导入文件' : '导出文件'}
+                </Menu.Item>
                 <Menu.Divider />
               </>
             )}

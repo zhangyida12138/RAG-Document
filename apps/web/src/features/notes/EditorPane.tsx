@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { ErrorMessage } from '../../components/message.tsx';
 import { Readers } from './Readers.tsx';
 import { useCan } from './permissions.ts';
@@ -33,6 +34,7 @@ export type EditorPaneProps = {
   onCreate: () => void;
 };
 
+const MarkdownPage = lazy(() => import('./MarkdownPage.tsx'));
 const Board = lazy(() => import('./Board.tsx'));
 const BlockEditor = lazy(() => import('./BlockEditor.tsx'));
 
@@ -232,6 +234,10 @@ export function EditorPane({
               <ErrorMessage text={live.status} />
             ) : draft.liveId && !live.room ? (
               <Skeleton height={240} />
+            ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (
+              <MarkdownPage doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
+                readOnly={!!readOnly || !can('edit') || live.room?.role === 'reader'}
+                save={value => onChange({ content: MARKDOWN_PREFIX + value })} startBody={startBody} />
             ) : live.room?.board ? (
               <Board
                 doc={live.room.doc}

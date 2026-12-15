@@ -1,3 +1,4 @@
+import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import type { RowDataPacket } from 'mysql2/promise';
 import type { SearchHit } from '@ragdoc/contracts';
 import { referenceId } from '@ragdoc/contracts';
@@ -13,6 +14,7 @@ const prefix = 'ragdoc:tiptap:1\n';
 // 只检索正文，避免将图片数据、样式、协作属性当作可搜索内容。
 export function searchableText(content: string) {
   if (content === 'ragdoc:canvas:1') return '';
+  if (content.startsWith(MARKDOWN_PREFIX)) return content.slice(MARKDOWN_PREFIX.length);
   if (!content.startsWith(prefix)) return content;
   const parts: string[] = [];
   function visit(node: { type: string; text?: string; content?: unknown[] }) {

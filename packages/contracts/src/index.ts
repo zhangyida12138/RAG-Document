@@ -41,6 +41,7 @@ export type ReferenceTarget = {
   spaceId?: string | null;
   space?: string | null;
   board?: boolean;
+  markdown?: boolean;
   content?: string;
   snapshot?: string;
 };
@@ -270,6 +271,7 @@ export type NoteRecord = {
 };
 
 /** 列表只给文档树需要的字段，不带正文。 */
+export const MARKDOWN_PREFIX = 'ragdoc:markdown:1\n';
 export type NoteSummary = {
   organization?: 'pinned' | 'filed' | null;
   canOrganize?: boolean;
@@ -279,6 +281,7 @@ export type NoteSummary = {
   name?: string;
   folder?: boolean;
   board?: boolean;
+  markdown?: boolean;
   sharedRole?: 'reader' | 'editor' | null;
   spaceId?: string | null;
   live?: boolean;
