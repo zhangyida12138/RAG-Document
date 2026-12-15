@@ -1,5 +1,7 @@
+import type { ReactNode } from 'react';
+import classes from './LoginPage.module.css';
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Divider, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Divider, Group, Stack, Tabs, Text, TextInput } from '@mantine/core';
 import { postJson, requestJson } from '../../api/http.ts';
 import { resolveReturnTo } from '../../app/paths.ts';
 
@@ -7,8 +9,21 @@ type Options = { phone: boolean; wechat: boolean; feishu: boolean };
 const endpoint = '/api/auth/identity';
 const destination = 'rag-login-return';
 
-export function OtherLogin({ bind = false, returnTo = '/' }: { bind?: boolean; returnTo?: string }) {
+type Props = {
+  bind?: boolean;
+  returnTo?: string;
+  register?: boolean;
+  pending?: boolean;
+  children?: ReactNode;
+};
+
+const logos = {
+  wechat: new URL('./wechat.png', import.meta.url).href,
+  feishu: new URL('./feishu.svg', import.meta.url).href,
+};
+export function OtherLogin({ bind = false, returnTo = '/', register, pending, children }: Props) {
   const [options, setOptions] = useState<Options>();
+  const [failed, setFailed] = useState(false);
   const [phoneMode, setPhoneMode] = useState(bind);
   const [ticket, setTicket] = useState('');
   const [phone, setPhone] = useState('');
@@ -35,7 +50,7 @@ export function OtherLogin({ bind = false, returnTo = '/' }: { bind?: boolean; r
     if (started.current) return;
     started.current = true;
     void requestJson<Options>(endpoint).then(setOptions)
-      .catch(() => setError('无法获取登录方式'));
+      .catch(() => setFailed(true));
     const params = new URLSearchParams(location.search);
     const provider = params.get('provider');
     if (bind || !provider) return;
@@ -57,7 +72,16 @@ export function OtherLogin({ bind = false, returnTo = '/' }: { bind?: boolean; r
     return () => clearTimeout(timer);
   }, [wait]);
 
+  const unavailable = '管理员尚未配置短信验证服务。';
+  function enabled(method: keyof Options) {
+    if (!options) setError(failed ? '无法获取登录方式，请刷新后重试。' : '正在加载登录方式，请稍后重试。');
+    else if (!options.phone) setError(unavailable);
+    else if (!options[method]) setError(method === 'wechat' ? '管理员尚未配置微信登录。' : '管理员尚未配置飞书登录。');
+    else return true;
+    return false;
+  }
   function start(provider: 'wechat' | 'feishu') {
+    if (!enabled(provider)) return;
     void run(async () => {
       const { url } = await postJson<{ url: string }>(endpoint, { action: 'start', provider });
       sessionStorage.setItem(destination, returnTo);
@@ -65,20 +89,10 @@ export function OtherLogin({ bind = false, returnTo = '/' }: { bind?: boolean; r
     });
   }
   if (bound) return <Alert color="teal">手机号已绑定，可使用短信验证码登录此账号。</Alert>;
-  return (
-    <Stack gap="xs">
-      {!bind && <Divider label="其他登录方式" />}
-      {error && <Alert color="red" role="alert">{error}</Alert>}
-      {!phoneMode && (
-        <Group grow gap="xs">
-          <Button variant="light" color="teal" disabled={busy || !options?.wechat} onClick={() => start('wechat')}>微信</Button>
-          <Button variant="light" disabled={busy || !options?.feishu} onClick={() => start('feishu')}>飞书</Button>
-          <Button variant="light" color="gray" disabled={busy || !options?.phone} onClick={() => setPhoneMode(true)}>手机号</Button>
-        </Group>
-      )}
-      {options && !options.phone && <Text size="xs" c="dimmed">管理员尚未配置短信验证服务。</Text>}
-      {phoneMode && options?.phone && (
-        <>
+  if (register) return <Stack gap="sm">{children}</Stack>;
+  const message = error && <Alert color="orange" role="alert" withCloseButton onClose={() => setError('')}>{error}</Alert>;
+  const phoneForm = (
+    <Stack gap="sm">
           <Text size="sm">{bind ? '验证后将手机号绑定到当前账号。' :
             (ticket ? '授权成功，请验证手机号。' : '') + '首次验证将创建账号。已有邮箱账号请先登录，在设置中绑定手机号。'}</Text>
           <TextInput label="手机号" type="tel" autoComplete="tel" placeholder="国内手机号或带国际区号的号码"
@@ -96,11 +110,37 @@ export function OtherLogin({ bind = false, returnTo = '/' }: { bind?: boolean; r
             if (bind) setBound(true);
             else location.replace(target.current);
           })}>{bind ? '确认绑定' : '验证并登录'}</Button>
-          {!bind && <Button variant="subtle" disabled={busy} onClick={() => {
-            setPhoneMode(false); setTicket(''); setError(''); setCode('');
-          }}>返回其他登录方式</Button>}
-        </>
-      )}
+    </Stack>
+  );
+  if (bind) return <>{message}{options?.phone ? phoneForm : <Text>{options ? unavailable : failed ? '加载失败' : '加载中…'}</Text>}</>;
+  return (
+    <Stack gap="md">
+      <Tabs value={phoneMode ? 'phone' : 'email'} onChange={mode => {
+        if (mode === 'phone' && !enabled('phone')) return;
+        setError('');
+        if (mode === 'email') { setTicket(''); setCode(''); }
+        setPhoneMode(mode === 'phone');
+      }}>
+        <Tabs.List grow>
+          <Tabs.Tab value="email" disabled={busy || pending}>邮箱登录</Tabs.Tab>
+          <Tabs.Tab value="phone" disabled={busy || pending}>手机号登录</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="email" pt="md"><Stack gap="xs">{children}</Stack></Tabs.Panel>
+        <Tabs.Panel value="phone" pt="md">{phoneMode && phoneForm}</Tabs.Panel>
+      </Tabs>
+      <Divider label="其他登录方式" labelPosition="center" />
+      <Group justify="center" gap="xl">
+        {(['wechat', 'feishu'] as const).map(provider => {
+          const label = provider === 'wechat' ? '微信登录' : '飞书登录';
+          return (
+            <button key={provider} type="button" title={label} aria-label={label} className={classes.social}
+              disabled={busy || pending} onClick={() => start(provider)}>
+              <img width="28" height="28" src={logos[provider]} alt="" />
+            </button>
+          );
+        })}
+      </Group>
+      {message}
     </Stack>
   );
 }

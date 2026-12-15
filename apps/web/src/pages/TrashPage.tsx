@@ -40,7 +40,7 @@ export default function TrashPage() {
     [notice, notify] = useState('');
   const [retry, reload] = useState(0);
   useEffect(() => {
-    document.title = '回收站 · RAG Document';
+    document.title = '回收站';
     let alive = true;
     requestJson<Data>('/api/trash')
       .then((r) => {

@@ -11,7 +11,7 @@ import { login } from '../../api/auth.ts';
 import { ApiError } from '../../api/http.ts';
 import { resolveReturnTo } from '../../app/paths.ts';
 import { OtherLogin } from './OtherLogin.tsx';
-import { AlertIcon, ArrowRightIcon, BrandMarkIcon } from '../../components/icons.tsx';
+import { AlertIcon, ArrowRightIcon } from '../../components/icons.tsx';
 import { useSession } from './session.tsx';
 import classes from './LoginPage.module.css';
 
@@ -99,6 +99,8 @@ export function LoginPage() {
   const emailRef = useRef<HTMLInputElement>(null);
   const alertRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => { document.title = register ? "注册" : "登录"; }, [register]);
+
   // 进入登录页把焦点放到邮箱，键盘用户无需先 Tab 过品牌区
   useEffect(() => {
     emailRef.current?.focus();
@@ -163,24 +165,16 @@ export function LoginPage() {
       <section
         className={`app-glass ${classes.card}`}
         aria-labelledby="login-title"
-        aria-describedby="login-subtitle"
+
       >
-        <Stack gap="lg">
+        <Stack gap="md">
           <div className={classes.brandRow}>
-            <span className={classes.brandMark} aria-hidden="true">
-              <BrandMarkIcon size={34} />
-            </span>
-          </div>
-
-          <div>
+            <img className={classes.brandMark} src="/mark.svg" width="60" height="60" alt="" />
             <Title id="login-title" order={1} className={classes.title}>
-              RAG Document
-            </Title>
-            <Text id="login-subtitle" className={classes.subtitle} size="sm">
               {register ? '创建你的笔记空间' : '登录你的笔记空间'}
-            </Text>
+            </Title>
           </div>
-
+          <OtherLogin returnTo={returnTo} register={register} pending={pending}>
           {formError === null ? null : (
             <Alert
               ref={alertRef}
@@ -253,7 +247,7 @@ export function LoginPage() {
               </Button>
             </Stack>
           </form>
-          {!register && <OtherLogin returnTo={returnTo} />}
+
 
           <Button
             variant="subtle"
@@ -267,6 +261,7 @@ export function LoginPage() {
           >
             {register ? '已有账号？返回登录' : '没有账号？创建账号'}
           </Button>
+          </OtherLogin>
         </Stack>
       </section>
     </main>

@@ -103,7 +103,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
     !can('read') || (!!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader'));
 
   useEffect(() => {
-    document.title = (doc.draft?.title || '工作区') + ' · RAG Document';
+    document.title = (doc.draft?.title || '工作区') + '';
   }, [doc.draft?.title]);
   const ancestors = [];
   let parent = doc.notes.find((n) => n.id === doc.activeId)?.parentId;
@@ -195,7 +195,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
             justify="space-between"
             wrap="nowrap"
           >
-            <Group gap={10} wrap="nowrap">
+            <Group gap={isMobile ? 4 : 10} wrap="nowrap">
+              <img src="/mark.svg" width={isMobile ? 22 : 28} alt="" />
               <ActionIcon
                 variant="subtle"
                 color="gray"

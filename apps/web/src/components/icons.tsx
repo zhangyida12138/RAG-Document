@@ -7,27 +7,6 @@ type IconProps = {
   size?: number;
 };
 
-export function BrandMarkIcon({ size = 18 }: IconProps) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d="M7 3.5h7.2L19 8.3V17a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3V6.5a3 3 0 0 1 3-3Z" />
-      <path d="M13.8 3.7V9h5.1" />
-      <path d="M8 13h7M8 16.5h4.5" />
-    </svg>
-  );
-}
-
 export function AlertIcon({ size = 18 }: IconProps) {
   return (
     <svg
