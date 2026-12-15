@@ -1,26 +1,26 @@
 import { randomUUID } from 'node:crypto';
-import type { RowDataPacket } from 'mysql2/promise';
-import * as Y from 'yjs';
+import type { PoolConnection, RowDataPacket } from 'mysql2/promise';
 import { ERROR_CODES, referenceId } from '@ragdoc/contracts';
 import type { RequestContext } from '../http/context.ts';
 import { errors, HttpError } from '../http/errors.ts';
 import { readJsonBody, sendJson } from '../http/json.ts';
+import { blockExcerpt } from '../store/blockExcerpt.ts';
 import { audienceJoins, canRead, role } from '../store/visibility.ts';
 import { requireSession } from './auth.ts';
 
-function excerpt(snapshot: Buffer, block: string) {
-  const doc = new Y.Doc();
-  Y.applyUpdate(doc, snapshot);
-  const root = doc.getXmlFragment('default');
-  const node = Array.from(root.createTreeWalker(item =>
-    item instanceof Y.XmlElement && item.getAttribute('blockId') === block))[0];
-  if (!(node instanceof Y.XmlElement)) throw errors.validation('内容块已删除或尚未保存，请重新定位', []);
-  let text = '';
-  for (const item of node.createTreeWalker(child => child instanceof Y.XmlText)) {
-    if (item instanceof Y.XmlText) text += item.toDelta().map((op: { insert: string }) => op.insert).join('');
-    if (text.length >= 200) break;
-  }
-  return Array.from(text.trim()).slice(0, 200).join('') || '无文字内容块';
+async function excerpt(db: PoolConnection, viewer: string, snapshot: Buffer, block: string): Promise<string> {
+  const quote = await blockExcerpt(snapshot, block, async target => {
+    const [rows] = await db.execute<RowDataPacket[]>(
+      `SELECT n.title,n.content='ragdoc:canvas:1' AS board
+       FROM knowledge_nodes k JOIN notes n ON n.id=k.note_id JOIN users v ON v.id=?
+       ${audienceJoins}
+       WHERE n.id=? AND ${canRead} AND k.archived_at IS NULL AND n.archived_at IS NULL`,
+      [viewer, target]);
+    const row = rows[0];
+    return row ? { title: typeof row.title === 'string' ? row.title : '', board: Boolean(row.board) } : null;
+  });
+  if (quote === null) throw errors.validation('内容块已删除或尚未保存，请重新定位', []);
+  return quote;
 }
 
 type Input = { body?: string; blockId?: string; parentId?: string; thread?: string; resolved?: boolean };
@@ -89,7 +89,7 @@ export async function comments(ctx: RequestContext) {
         if (block) {
           const [states] = await db.execute<RowDataPacket[]>('SELECT snapshot FROM note_states WHERE note_id=?', [id]);
           if (!states[0]) throw errors.notFound('内容块');
-          quote = excerpt(states[0].snapshot, block);
+          quote = await excerpt(db, user.id, states[0].snapshot, block);
         }
         await db.execute(
           `INSERT INTO note_comments(id,note_id,parent_id,block_id,excerpt,author_id,author_name,body,created_at)

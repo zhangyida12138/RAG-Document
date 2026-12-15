@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { ActionIcon, Badge, Button, Drawer, Group, Indicator, Paper, Portal, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
 import { MessageSquare } from 'lucide-react';
 import { Extension, type Editor } from '@tiptap/core';
+import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import type { NoteComment } from '@ragdoc/contracts';
+import { referenceUrl, type NoteComment } from '@ragdoc/contracts';
 import { postJson, requestJson } from '../../api/http.ts';
 import { settleChanges } from './live.ts';
 import styles from './Comments.module.css';
@@ -12,6 +13,28 @@ import styles from './Comments.module.css';
 const readers = new WeakMap<Editor, string>();
 const triggers = new WeakMap<Editor, (id?: string) => void>();
 const marks = new PluginKey<{ ids: Set<string>; decorations: DecorationSet }>('comments');
+const EMPTY_BLOCK_TEXT = '无文字内容块';
+
+function specialBlockLabel(node: PMNode): string {
+  let label = '';
+  const inspect = (item: PMNode) => {
+    if (label) return;
+    if (item.type.name === 'inlineBoard') {
+      label = String(item.attrs.title ?? item.attrs.name ?? '').trim() || '【画板】';
+    } else if (item.type.name === 'pageReference') {
+      const url = referenceUrl(String(item.attrs.targetId ?? ''));
+      label = url ? url.href : '【链接】';
+    }
+  };
+  inspect(node);
+  if (!label) node.descendants(child => { inspect(child); return !label; });
+  return label;
+}
+
+function blockQuote(node: PMNode): string {
+  const text = node.textContent.trim().slice(0, 100);
+  return text || specialBlockLabel(node) || EMPTY_BLOCK_TEXT;
+}
 export const commentMarks = Extension.create({
   name: 'commentMarks',
   addProseMirrorPlugins() {
@@ -119,7 +142,7 @@ export function Comments({ editor, noteId, source, showSource }: {
     function index() {
       const result = new Map<string,string>();
       editor.state.doc.descendants(node => {
-        if (node.attrs.blockId) result.set(node.attrs.blockId, node.textContent.slice(0, 100) || '无文字内容块');
+        if (node.attrs.blockId) result.set(node.attrs.blockId, blockQuote(node));
       });
       setBlocks(result);
     }
@@ -207,7 +230,9 @@ export function Comments({ editor, noteId, source, showSource }: {
           <Paper key={t.id} withBorder radius="md" p="sm">
             <Stack gap={6}>
               {t.blockId ? <>
-                <Text className={styles.quote} lineClamp={2}>{t.excerpt}</Text>
+                <Text className={styles.quote} lineClamp={2}>
+                  {t.excerpt && t.excerpt !== EMPTY_BLOCK_TEXT ? t.excerpt : blocks.get(t.blockId) || t.excerpt}
+                </Text>
                 {blocks.has(t.blockId)
                   ? <Button size="compact-xs" variant="subtle" w="fit-content" onClick={() => jump(t.blockId!)}>定位原文</Button>
                   : <Text size="xs" c="dimmed">原内容块已删除</Text>}
