@@ -1,11 +1,14 @@
 import { message, ErrorMessage } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
+import { ArticleMenu } from './ArticleMenu.tsx';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useLocalStorage } from '@mantine/hooks';
 import { postJson } from '../../api/http.ts';
 import { changeNode, spaceId } from './api.ts';
 import {
   Folder,
+  Pin,
+  Archive,
   FolderPlus,
   FilePlus2,
   Ellipsis,
@@ -27,9 +30,6 @@ import type { NoteSummary } from '@ragdoc/contracts';
 import { PlusIcon } from '../../components/icons.tsx';
 
 import classes from './notes.module.css';
-
-/** 每一级缩进的像素宽度：拖拽时横向位移按它换算层级，CSS 里按同一数值渲染缩进。 */
-const INDENT_PX = 14;
 
 export type DocumentTreeProps = {
   notes: NoteSummary[];
@@ -58,9 +58,7 @@ type TreeRow = {
 
 type DropTarget = {
   rowId: string;
-  position: 'before' | 'after';
-  /** 光标横向位移换算出的期望层级（最终还会被上一行层级与 NOTE_MAX_DEPTH 夹住）。 */
-  depth: number;
+  position: 'before' | 'after' | 'inside';
 };
 
 function TreeSkeleton() {
@@ -73,8 +71,14 @@ function TreeSkeleton() {
   );
 }
 
-/** 同级顺序：sort_order → created_at → id，与服务端 order by 一致。 */
+/** 个人置顶只改变展示顺序，保留共享目录的 sort_order。 */
 function compareSiblings(a: NoteSummary, b: NoteSummary): number {
+  const priority = Number(b.organization === 'pinned') - Number(a.organization === 'pinned');
+  if (priority) return priority;
+  return compareStoredOrder(a, b);
+}
+
+function compareStoredOrder(a: NoteSummary, b: NoteSummary): number {
   if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
   if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? -1 : 1;
   return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
@@ -133,73 +137,14 @@ function isSelfOrDescendant(notes: readonly NoteSummary[], ancestorId: string, c
   return false;
 }
 
-/**
- * 由「落点行 + 前/后 + 横向位移」推出 (parentId, index)：
- * - 纵向位置决定插到目标行之前还是之后；
- * - 缩进层级 = 横向位移 / INDENT_PX，上限是插入点上一行的 depth + 1，且不超过 NOTE_MAX_DEPTH；
- * - 往回找最近一层更浅的行作为父级，找不到就是顶层；
- * - index 只数目标父级下、位于插入点之前的兄弟（被拖动的行自身不计），与服务端 clamp 语义一致。
- */
-function resolveDrop(
-  rows: readonly TreeRow[],
-  draggedId: string,
-  target: DropTarget,
-): {
-  parentId: string | null;
-  index: number;
-} {
-  const targetIndex = rows.findIndex((row) => row.note.id === target.rowId);
-  const insertion = Math.max(targetIndex, 0) + (target.position === 'after' ? 1 : 0);
-
-  let previousDepth = -1;
-  for (let i = insertion - 1; i >= 0; i -= 1) {
-    const row = rows[i];
-    if (row === undefined || row.note.id === draggedId) continue;
-    previousDepth = row.depth;
-    break;
-  }
-  const depth = Math.min(Math.max(target.depth, 0), Math.min(previousDepth + 1, NOTE_MAX_DEPTH));
-
-  let parentId: string | null = null;
-  let parentDepth = -1;
-  for (let i = insertion - 1; i >= 0; i -= 1) {
-    const row = rows[i];
-    if (row === undefined || row.note.id === draggedId) continue;
-    if (row.depth < depth) {
-      parentId = row.note.id;
-      parentDepth = row.depth;
-      break;
-    }
-  }
-
-  let index = 0;
-  for (let i = 0; i < insertion; i += 1) {
-    const row = rows[i];
-    if (row === undefined || row.note.id === draggedId) continue;
-    if (row.parentId === parentId && row.depth === (parentId === null ? 0 : parentDepth + 1)) {
-      index += 1;
-    }
-  }
-  return { parentId, index };
+/** 排序始终以目标行的实际父级为准，只有中间区域允许改变为目标的下级。 */
+function dropPosition(event: DragEvent<HTMLElement>, row: TreeRow): DropTarget['position'] {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const fraction = (event.clientY - rect.top) / rect.height;
+  if (row.depth < NOTE_MAX_DEPTH && fraction >= 0.35 && fraction <= 0.65) return 'inside';
+  return fraction < 0.5 ? 'before' : 'after';
 }
 
-function rowClassName(isDragging: boolean, drop: 'before' | 'after' | undefined): string {
-  const parts = [
-    classes.treeItem,
-    isDragging ? classes.treeDragging : undefined,
-    drop === 'before' ? classes.treeDropBefore : undefined,
-    drop === 'after' ? classes.treeDropAfter : undefined,
-  ];
-  return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' ');
-}
-
-/**
- * 侧栏文档树使用独立按钮控制分支折叠。
- * 长标题用 noWrap 截断，完整标题挂在 title 属性上（悬停可看）。
- *
- * 拖拽用原生 HTML5 API（不引入 dnd 库）：纵向位置 = 插到目标行前/后，
- * 横向位移 = 缩进层级；松手时把 (parentId, index) 交给 onMove，由上层乐观更新 + 落库。
- */
 export function DocumentTree({
   notes,
   activeId,
@@ -224,8 +169,9 @@ export function DocumentTree({
     defaultValue: [],
   });
   const collapsed = useMemo(() => new Set(folded), [folded]);
-  const parents = useMemo(() => new Set(notes.map((n) => n.parentId)), [notes]);
-  const rows = useMemo(() => flattenTree(notes, collapsed), [notes, collapsed]);
+  const visible = useMemo(() => notes.filter(n => n.organization !== 'filed'), [notes]);
+  const parents = useMemo(() => new Set(visible.map((n) => n.parentId)), [visible]);
+  const rows = useMemo(() => flattenTree(visible, collapsed), [visible, collapsed]);
   function toggle(id: string) {
     setFolded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
   }
@@ -270,12 +216,12 @@ export function DocumentTree({
   }
   const draggable = onMove !== undefined;
 
-  /** 由鼠标位置换算出落点：纵向一半分前后，横向每 INDENT_PX 一级。 */
-  function readDropTarget(event: DragEvent<HTMLElement>, row: TreeRow): DropTarget {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const position: 'before' | 'after' = event.clientY - rect.top < rect.height / 2 ? 'before' : 'after';
-    const offsetX = Math.max(event.clientX - rect.left, 0);
-    return { rowId: row.note.id, position, depth: Math.round(offsetX / INDENT_PX) };
+  // 排到展开的分支后方时，指示线应紧跟其最后一个可见后代。
+  const anchor = rows.findIndex(row => row.note.id === dropTarget?.rowId);
+  let marker = anchor;
+  const targetRow = rows[anchor];
+  if (targetRow && dropTarget?.position === 'after') {
+    while ((rows[marker + 1]?.depth ?? -1) > targetRow.depth) marker++;
   }
 
   function handleDragStart(event: DragEvent<HTMLElement>, note: NoteSummary): void {
@@ -290,24 +236,37 @@ export function DocumentTree({
     event.dataTransfer.setData('text/plain', note.id);
   }
 
+  function validTarget(id: string, row: TreeRow) {
+    return !(!row.note.spaceId && row.note.sharedRole) && !isSelfOrDescendant(notes, id, row.note.id);
+  }
+
   function handleDragOver(event: DragEvent<HTMLElement>, row: TreeRow): void {
-    if (draggingId === null || draggingId === row.note.id) return;
-    // 拖进自己的子树是非法操作：不给落点反馈，服务端也会返回 NOTE_TREE_INVALID
-    if (isSelfOrDescendant(notes, draggingId, row.note.id)) return;
+    if (!draggingId || !validTarget(draggingId, row)) {
+      setDropTarget(null);
+      return;
+    }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    setDropTarget(readDropTarget(event, row));
+    const position = dropPosition(event, row);
+    if (dropTarget?.rowId !== row.note.id || dropTarget.position !== position) {
+      setDropTarget({ rowId: row.note.id, position });
+    }
   }
 
   function handleDrop(event: DragEvent<HTMLElement>, row: TreeRow): void {
     event.preventDefault();
-    const draggedId = draggingId;
-    setDraggingId(null);
-    setDropTarget(null);
-    if (draggedId === null || onMove === undefined) return;
-    if (draggedId === row.note.id || isSelfOrDescendant(notes, draggedId, row.note.id)) return;
-    const move = resolveDrop(rows, draggedId, readDropTarget(event, row));
-    onMove(draggedId, move.parentId, move.index);
+    handleDragEnd();
+    if (!draggingId || !onMove || !validTarget(draggingId, row)) return;
+    const position = dropPosition(event, row);
+    const inside = position === 'inside';
+    const parentId = inside ? row.note.id : row.note.parentId;
+    // 置顶和归档仅改变个人视图，服务端序号包含所有实际兄弟节点。
+    const siblings = notes.filter(n => n.id !== draggingId && n.parentId === parentId &&
+      !(!n.spaceId && n.sharedRole)).sort(compareStoredOrder);
+    const at = siblings.findIndex(n => n.id === row.note.id);
+    if (!inside && at < 0) return;
+    if (inside) reveal(row.note.id);
+    onMove(draggingId, parentId, inside ? siblings.length : at + Number(position === 'after'));
   }
 
   function handleDragEnd(): void {
@@ -331,6 +290,12 @@ export function DocumentTree({
           </Group>
         </UnstyledButton>
         <Group gap={2}>
+          {visible.length < notes.length && (
+            <ActionIcon component="a" href="/library#archived" target="_blank" rel="noopener"
+              title="已归档" aria-label="已归档" size="sm" variant="subtle" color="gray">
+              <Archive size={15} />
+            </ActionIcon>
+          )}
           {!readOnly && can('folders') && (
             <ActionIcon
               aria-label="新建知识库"
@@ -395,9 +360,12 @@ export function DocumentTree({
           ) : null}
 
           {status === 'ready' && rows.length > 0 ? (
-            <Stack gap={2} className={classes.treeList}>
-              {rows.map((row) => {
+            <Stack gap={0} className={classes.treeList} onDragLeave={event => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget(null);
+            }}>
+              {rows.map((row, index) => {
                 const item = row.note;
+                const personal = !item.folder && (item.canOrganize || item.mine);
                 const writable =
                   (can('create') || can('folders') || can('rename') || can('archive')) &&
                   !readOnly &&
@@ -405,21 +373,23 @@ export function DocumentTree({
                   item.sharedRole !== 'reader';
                 const label = display(item);
                 const isDragging = row.note.id === draggingId;
-                const drop = dropTarget?.rowId === row.note.id ? dropTarget.position : undefined;
-                // 缩进走 CSS 变量：具体像素值由 notes.module.css 决定，组件只给层级
-                const style = { '--row-depth': row.depth } as CSSProperties;
+                const drop = marker === index ? dropTarget?.position : undefined;
+                const style = { '--row-depth': row.depth, '--drop-depth': targetRow?.depth } as CSSProperties;
                 return (
                   <div
                     key={row.note.id}
                     className={classes.branch}
+                    data-drop={drop}
+                    onDragOver={event => handleDragOver(event, row)}
+                    onDrop={event => handleDrop(event, row)}
                     style={style}
                     onContextMenu={(event) => {
-                      if (!writable) return;
+                      if (!writable && !personal) return;
                       event.preventDefault();
                       setMenu(item.id);
                     }}
                     onKeyDown={(event) => {
-                      if (writable && event.shiftKey && event.key === 'F10') {
+                      if ((writable || personal) && event.shiftKey && event.key === 'F10') {
                         event.preventDefault();
                         setMenu(item.id);
                       }
@@ -446,10 +416,12 @@ export function DocumentTree({
                       active={row.note.id === activeId}
                       aria-current={row.note.id === activeId ? 'true' : undefined}
                       noWrap
-                      className={rowClassName(isDragging, drop)}
+                      className={isDragging ? classes.treeItem + ' ' + classes.treeDragging : classes.treeItem}
                       classNames={{ label: classes.treeItemLabel }}
                       leftSection={
-                        item.folder ? (
+                        item.organization === 'pinned' ? (
+                          <Pin size={16} aria-label="已置顶" color="var(--mantine-primary-color-filled)" />
+                        ) : item.folder ? (
                           <Folder size={16} />
                         ) : row.note.board ? (
                           <PenTool size={16} />
@@ -472,12 +444,6 @@ export function DocumentTree({
                       onDragStart={(event) => {
                         handleDragStart(event, row.note);
                       }}
-                      onDragOver={(event) => {
-                        handleDragOver(event, row);
-                      }}
-                      onDrop={(event) => {
-                        handleDrop(event, row);
-                      }}
                       onDragEnd={handleDragEnd}
                       onClick={() => {
                         if (item.folder) {
@@ -488,7 +454,7 @@ export function DocumentTree({
                         onNavigate?.();
                       }}
                     />
-                    {writable && (
+                    {(writable || personal) && (
                       <Menu
                         opened={menu === item.id}
                         onChange={(v) =>
@@ -511,7 +477,9 @@ export function DocumentTree({
                           </ActionIcon>
                         </Menu.Target>
                         <Menu.Dropdown>
-                          {can('create') && (
+                          {personal && <ArticleMenu item={item} refresh={onRetry} />}
+                          {personal && writable && <Menu.Divider />}
+                          {writable && can('create') && (
                             <Menu.Item
                               leftSection={<FilePlus2 size={15} />}
                               disabled={creating || row.depth >= NOTE_MAX_DEPTH}
@@ -524,7 +492,7 @@ export function DocumentTree({
                               新建子文档
                             </Menu.Item>
                           )}
-                          {can('folders') && (
+                          {writable && can('folders') && (
                             <Menu.Item
                               leftSection={<FolderPlus size={15} />}
                               disabled={row.depth >= NOTE_MAX_DEPTH}
@@ -533,10 +501,10 @@ export function DocumentTree({
                               新建子目录
                             </Menu.Item>
                           )}
-                          {(can('create') || can('folders')) && (can('rename') || can('archive')) && (
+                          {writable && (can('create') || can('folders')) && (can('rename') || can('archive')) && (
                             <Menu.Divider />
                           )}
-                          {can('rename') && (
+                          {writable && can('rename') && (
                             <Menu.Item
                               leftSection={<Pencil size={15} />}
                               onClick={() => show('rename', item)}
@@ -544,7 +512,7 @@ export function DocumentTree({
                               重命名
                             </Menu.Item>
                           )}
-                          {can('archive') && (
+                          {writable && can('archive') && (
                             <Menu.Item
                               leftSection={<Trash2 size={15} />}
                               color="red"

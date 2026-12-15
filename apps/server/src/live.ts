@@ -12,6 +12,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap';
 import { validSequence, blockTypes, SESSION_COOKIE_NAME } from '@ragdoc/contracts';
+import { referenceId, referenceModes, type ReferenceMode } from '@ragdoc/contracts';
 import { digestSessionToken } from './security/session-token.ts';
 import { parseCookieHeader } from './http/cookies.ts';
 import type { AppConfig } from './config.ts';
@@ -70,6 +71,17 @@ const schema = getSchema([
   columns,
   column,
   inlineBoard,
+  Node.create({
+    name: 'pageReference', inline: true, group: 'inline', atom: true,
+    addAttributes: () => ({
+      targetId: { default: '', validate(value: unknown) {
+        if (typeof value !== 'string' || !referenceId.test(value)) throw new RangeError('引用目标无效');
+      } },
+      mode: { default: 'title', validate(value: unknown) {
+        if (!referenceModes.includes(value as ReferenceMode)) throw new RangeError('引用样式无效');
+      } },
+    }),
+  }),
   Node.create({
     name: 'image', inline: true, group: 'inline', atom: true,
     addAttributes: () => ({

@@ -2,6 +2,7 @@ import { message } from '../../components/message.tsx';
 import { AccountPassword } from './AccountPassword.tsx';
 import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight, Type } from 'lucide-react';
 import { FontSettings } from './Fonts.tsx';
+import { ArticleMenu } from './ArticleMenu.tsx';
 import { OtherLogin } from '../auth/OtherLogin.tsx';
 import { useCan } from './permissions.ts';
 import { ExportPanel } from './ExportPanel.tsx';
@@ -176,7 +177,7 @@ export function Actions({
               ]
             : []),
           ...doc.notes
-            .filter((n) => !n.folder)
+            .filter((n) => !n.folder && n.organization !== 'filed')
             .map((n) => ({
               id: n.id,
               label: n.name ?? n.title,
@@ -234,6 +235,9 @@ export function Actions({
             {!!doc.activeId && can('read') && (
               <>
                 <Menu.Label>当前文档</Menu.Label>
+                {current && (current.canOrganize || current.mine) && !current.folder && (
+                  <ArticleMenu item={current} refresh={doc.reloadList} />
+                )}
                 {can('read') && (
                   <Menu.Item
                     leftSection={<Link2 size={16} />}
@@ -447,8 +451,8 @@ export function Actions({
           {panel === '移入回收站' && (
             <>
               <Text>
-                确认归档「{doc.notes.find((n) => n.id === doc.activeId)?.name ?? doc.draft?.title}
-                」？可从回收站恢复。
+                确认将「{doc.notes.find((n) => n.id === doc.activeId)?.name ?? doc.draft?.title}
+                」移入回收站？可从回收站恢复。
               </Text>
               <Button color="red" loading={busy} onClick={() => change({ operation: 'archive' })}>
                 确认移入

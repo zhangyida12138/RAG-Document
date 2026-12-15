@@ -37,6 +37,8 @@
   min-width: 0;
 }
 .branch {
+  position: relative;
+  padding-block: 1px;
   display: grid;
   align-items: center;
   grid-template-columns: 20px minmax(0, 1fr) 22px;
@@ -49,23 +51,36 @@
 }
 
 /* 落点指示线：只画 2px 的横线，不改变行高，避免拖拽过程中列表跳动 */
-.treeItem.treeDropBefore::before,
-.treeItem.treeDropAfter::after {
+.branch[data-drop='before']::before,
+.branch[data-drop='after']::after {
   content: '';
   position: absolute;
-  left: calc(8px + var(--row-depth, 0) * 14px);
-  right: 6px;
+  pointer-events: none;
+  left: calc(20px + var(--drop-depth, 0) * 14px);
+  right: 0;
   height: 2px;
   border-radius: 2px;
   background: var(--mantine-primary-color-filled);
 }
 
-.treeItem.treeDropBefore::before {
-  top: -1px;
+.branch[data-drop='before']::before { top: 0; }
+.branch[data-drop='after']::after { bottom: 0; }
+
+.branch[data-drop='inside'] .treeItem {
+  box-shadow: inset 0 0 0 2px var(--mantine-primary-color-filled);
+  background: var(--mantine-primary-color-light);
 }
 
-.treeItem.treeDropAfter::after {
-  bottom: -1px;
+.branch[data-drop='inside']::after {
+  content: '移入下级';
+  position: absolute;
+  pointer-events: none;
+  right: 26px;
+  padding: 2px 6px;
+  font-size: var(--mantine-font-size-xs);
+  border-radius: var(--app-radius-md);
+  background: var(--mantine-primary-color-filled);
+  color: var(--mantine-color-white);
 }
 
 /* NavLink 已用 noWrap 截断，这里补上 title 的省略号与单行约束 */

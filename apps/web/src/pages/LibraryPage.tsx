@@ -1,6 +1,7 @@
 import { message } from '../components/message.tsx';
 import { useState, useEffect } from 'react';
 import { PublishConfirm } from '../features/notes/PublishConfirm.tsx';
+import { ArticleMenu } from '../features/notes/ArticleMenu.tsx';
 import {
   Container,
   Title,
@@ -17,11 +18,12 @@ import {
   Badge,
   Loader,
 } from '@mantine/core';
-import { ArrowLeft, Ellipsis, Folder, FileText, PenTool, Search } from 'lucide-react';
+import { ArrowLeft, Ellipsis, Folder, FileText, PenTool, Search, Pin } from 'lucide-react';
 import { requestJson, postJson } from '../api/http.ts';
 import type { AccessPolicy, Permission } from '@ragdoc/contracts';
 
 type Item = {
+  organization: 'pinned' | 'filed' | null;
   id: string;
   name: string;
   spaceId: string | null;
@@ -38,7 +40,7 @@ type Data = AccessPolicy & { items: Item[] };
 export default function LibraryPage() {
   const [data, setData] = useState<Data>();
   const [q, setQ] = useState('');
-  const [filter, setFilter] = useState('全部');
+  const [filter, setFilter] = useState(location.hash === '#archived' ? '已归档' : '全部');
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
   const [publishing, setPublishing] = useState<Item>();
@@ -62,9 +64,12 @@ export default function LibraryPage() {
           }
         });
     void load();
+    const channel = new BroadcastChannel('ragdoc.library');
+    channel.onmessage = load;
     window.addEventListener('focus', load);
     return () => {
       alive = false;
+      channel.close();
       window.removeEventListener('focus', load);
     };
   }, [refresh]);
@@ -110,18 +115,16 @@ export default function LibraryPage() {
     }
     return [n.space ?? '个人空间', ...names].join(' / ');
   }
-  const filtered = items.filter(
-    (n) =>
-      (filter === '全部' ||
-        (filter === '知识库'
-          ? n.folder
-          : filter === '草稿'
-            ? !n.published
-            : filter === '已发布'
-              ? n.published
-              : !n.visible)) &&
-      [n.name, n.title, path(n)].join(' ').toLowerCase().includes(q.trim().toLowerCase()),
-  );
+  const query = q.trim().toLowerCase();
+  const filtered = items.filter(n => {
+    if ((filter === '已归档') !== (n.organization === 'filed')) return false;
+    if (filter === '已置顶' && n.organization !== 'pinned') return false;
+    if (filter === '知识库' && !n.folder) return false;
+    if (filter === '草稿' && n.published) return false;
+    if (filter === '已发布' && !n.published) return false;
+    if (filter === '仅自己' && n.visible) return false;
+    return !query || [n.name, n.title, path(n)].join(' ').toLowerCase().includes(query);
+  });
   return (
     <Container size="md" py="xl">
       <Stack gap="lg">
@@ -139,12 +142,17 @@ export default function LibraryPage() {
           </Button>
         </Group>
         <Group justify="space-between">
-          <SegmentedControl
-            size="xs"
-            data={['全部', '知识库', '草稿', '已发布', '仅自己']}
-            value={filter}
-            onChange={setFilter}
-          />
+          <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
+            <SegmentedControl
+              size="xs"
+              data={['全部', '已置顶', '已归档', '知识库', '草稿', '已发布', '仅自己']}
+              value={filter}
+              onChange={value => {
+                setFilter(value);
+                history.replaceState(history.state, '', value === '已归档' ? '#archived' : location.pathname);
+              }}
+            />
+          </div>
           <TextInput
             aria-label="搜索知识库"
             placeholder="搜索名称、标题或空间"
@@ -162,11 +170,12 @@ export default function LibraryPage() {
         <Stack gap={8}>
           {filtered.map((n) => {
             const Icon = n.folder ? Folder : n.board ? PenTool : FileText;
-            const action = can('rename') || can('archive') || (can('publish') && n.mine);
+            const action = !n.folder || can('rename') || can('archive') || (can('publish') && n.mine);
             return (
               <Paper key={n.id} withBorder radius="md" p="md">
                 <Group wrap="nowrap" gap="sm">
-                  <Icon size={18} style={{ flexShrink: 0 }} />
+                  {n.organization === 'pinned' ? <Pin size={18} aria-label="已置顶" color="var(--mantine-primary-color-filled)" /> :
+                    <Icon size={18} style={{ flexShrink: 0 }} />}
                   <div style={{ minWidth: 0, flex: 1 }}>
                     <Text size="xs" c="dimmed" truncate>
                       {path(n)}
@@ -212,6 +221,7 @@ export default function LibraryPage() {
                         </ActionIcon>
                       </Menu.Target>
                       <Menu.Dropdown>
+                        {!n.folder && <ArticleMenu item={n} refresh={() => setRefresh(v => v + 1)} />}
                         {can('rename') && (
                           <Menu.Item
                             onClick={() => {
@@ -246,7 +256,7 @@ export default function LibraryPage() {
           })}
         </Stack>
         <Text c="dimmed" size="xs">
-          发布后按已有授权开放。发布目录不会发布其中的草稿。设为仅自己可见时，下级内容也会收起，作者仍可查看自己的内容。
+          置顶和归档仅影响自己的列表。归档会取消置顶，文章仍可通过原链接访问。发布目录不会发布其中的草稿。
         </Text>
         {publishing && (
           <PublishConfirm name={publishing.name} visible={publishing.visible} folder={publishing.folder}

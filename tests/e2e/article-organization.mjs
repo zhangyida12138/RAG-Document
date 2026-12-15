@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { chromium } from 'playwright';
+import { createServer } from 'vite';
+import { databaseUrl } from '../../apps/server/src/config.ts';
+import { createMysqlStores } from '../../apps/server/src/store/mysql.ts';
+import { createTestServer, TEST_PASSWORD } from '../../apps/server/test/helpers.ts';
+
+const uri = databaseUrl(process.env);
+assert(uri?.startsWith('mysql://ragdoc:') && new URL(uri).hostname === '127.0.0.1' && !process.env.DATABASE_URL);
+const stores = createMysqlStores(uri);
+const origin = 'http://127.0.0.1:5197';
+const server = await createTestServer({ stores, config: { allowedOrigins: [origin] } });
+process.env.RAGDOC_SERVER_ORIGIN = server.baseUrl;
+const vite = await createServer({ root: 'apps/web', server: { host: '127.0.0.1', port: 5197 } });
+const ids = [];
+let browser;
+try {
+  await vite.listen();
+  browser = await chromium.launch({ channel: 'chrome' });
+  const headers = { 'x-csrf-token': await server.ensureCsrf() };
+  async function register() {
+    const response = await server.request('/api/auth/register', {
+      method: 'POST', headers, body: { email: randomUUID() + '@example.com', password: TEST_PASSWORD },
+    });
+    assert.equal(response.status, 201);
+    ids.push((await response.json()).user.id);
+  }
+  await register();
+  const [a,b] = await Promise.all(['甲文档','乙文档'].map(title =>
+    stores.notes.createNote({ ownerId: ids[0], title, content: '保留正文', createdAt: new Date() })));
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.context().addCookies(server.jar.header().split('; ').map(pair => {
+    const [name,value] = pair.split('=');
+    return { name, value, url: origin };
+  }));
+  await page.goto(origin + '/library');
+  const menu = page.getByRole('button', {name:'管理 · 乙文档'});
+  async function choose(name) {
+    await menu.click();
+    await page.getByRole('menuitem', {name, exact:true}).click();
+  }
+  await choose('置顶');
+  await page.locator('[aria-label="已置顶"]').waitFor();
+  await page.reload();
+  await page.locator('[aria-label="已置顶"]').waitFor();
+  assert.equal(await page.locator('a[href^="/#"]').first().innerText(), b.title);
+  await choose('取消置顶');
+  await page.locator('[aria-label="已置顶"]').waitFor({state:'detached'});
+  await choose('归档');
+  await menu.waitFor({state:'hidden'});
+  await page.goto(origin + '/#' + b.id);
+  await page.getByLabel('已归档', {exact:true}).waitFor();
+  await page.locator('.tiptap').getByText('保留正文').first().waitFor();
+  assert.equal(await page.getByLabel('更多操作 · 乙文档').count(), 0);
+  await page.goto(origin + '/library#archived');
+  await choose('取消归档');
+  await menu.waitFor({state:'hidden'});
+  await page.getByText('全部',{exact:true}).click();
+  await menu.waitFor();
+  await register();
+  const denied = await server.request('/api/library', {method:'POST',headers,body:{id:a.id,organization:'filed'}});
+  assert.equal(denied.status,404);
+  console.log('Article organization OK');
+} finally {
+  await browser?.close();
+  await vite.close();
+  for (const id of ids) await stores.mysql.execute('DELETE FROM users WHERE id=?', [id]);
+  await server.close();
+}

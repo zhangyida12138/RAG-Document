@@ -13,10 +13,41 @@ export async function library(ctx: RequestContext) {
   const access = await policy(ctx, user.id);
   check(access, 'read');
   if (ctx.method === 'POST') {
-    check(access, 'publish');
     const data = await readJsonBody(ctx.req, 2048);
     if (!data || typeof data !== 'object') throw errors.validation('无效的发布设置', []);
-    const { id, published, visible } = data as Record<string, unknown>;
+    const { id, published, visible, organization } = data as Record<string, unknown>;
+    if (organization !== undefined) {
+      if (typeof id !== 'string' || typeof organization !== 'string' ||
+          !['pinned', 'filed', 'normal'].includes(organization) || published !== undefined || visible !== undefined)
+        throw errors.validation('无效的文章操作', []);
+      const conn = await db.getConnection();
+      try {
+        await conn.beginTransaction();
+        const [rows] = await conn.execute<RowDataPacket[]>(
+          `SELECT k.id FROM knowledge_nodes k JOIN users v ON v.id=?
+           JOIN notes n ON n.id=k.note_id ${audienceJoins}
+           WHERE k.id=? AND (pub.author_id=v.id OR k.owner_id=v.id) AND ${canRead}
+           AND k.archived_at IS NULL AND n.archived_at IS NULL FOR UPDATE`, [user.id, id]);
+        if (!rows.length) throw errors.notFound('文章');
+        if (organization === 'normal') {
+          await conn.execute('DELETE FROM article_organization WHERE user_id=? AND node_id=?', [user.id, id]);
+        } else {
+          await conn.execute(
+            `INSERT INTO article_organization(user_id,node_id,state,changed_at) VALUES(?,?,?,UTC_TIMESTAMP(3))
+             ON DUPLICATE KEY UPDATE state=?,changed_at=UTC_TIMESTAMP(3)`,
+            [user.id, id, organization, organization],
+          );
+        }
+        await conn.commit();
+      } catch (error) {
+        await conn.rollback();
+        throw error;
+      } finally {
+        conn.release();
+      }
+      return sendJson(ctx.res, 200, { ok: true });
+    }
+    check(access, 'publish');
     if (typeof id !== 'string' || (typeof published !== 'boolean' && typeof visible !== 'boolean'))
       throw errors.validation('无效的发布设置', []);
     const conn = await db.getConnection();
@@ -47,11 +78,14 @@ export async function library(ctx: RequestContext) {
     return sendJson(ctx.res, 200, { ok: true });
   }
   const [items] = await db.execute(
-    `SELECT k.id,k.name,k.space_id AS spaceId,k.parent_id AS parentId, s.name AS space,
+    `SELECT k.id,k.name,k.space_id AS spaceId,k.parent_id AS parentId, s.name AS space,org.state AS organization,
    k.note_id IS NULL AS folder,n.content='ragdoc:canvas:1' AS board,n.title,pub.published,pub.visible,${canManage} AS mine
    FROM knowledge_nodes k JOIN users v ON v.id=? LEFT JOIN spaces s ON s.id=k.space_id LEFT JOIN notes n ON n.id=k.note_id
-   ${audienceJoins} WHERE (pub.author_id=v.id OR k.owner_id=v.id) AND ${canRead}
-   AND k.archived_at IS NULL AND n.archived_at IS NULL ORDER BY COALESCE(n.updated_at,k.created_at) DESC,k.id`,
+   ${audienceJoins}
+   LEFT JOIN article_organization org ON org.node_id=k.id AND org.user_id=v.id
+   WHERE (pub.author_id=v.id OR k.owner_id=v.id) AND ${canRead}
+   AND k.archived_at IS NULL AND n.archived_at IS NULL
+   ORDER BY (org.state='pinned') DESC,org.changed_at DESC,COALESCE(n.updated_at,k.created_at) DESC,k.id`,
     [user.id],
   );
   sendJson(ctx.res, 200, { items, ...access });

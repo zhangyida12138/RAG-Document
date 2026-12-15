@@ -18,6 +18,7 @@ import {
   Table2,
   CodeXml,
   Pilcrow,
+  Files,
   Minus,
   Bold,
   Italic,
@@ -35,6 +36,7 @@ type Item = {
 };
 const options: Item[] = [
   { name: '正文', icon: Pilcrow, keywords: 'text paragraph p', hint: '', apply: (c) => c.setParagraph() },
+  { name: '引用页面', icon: Files, keywords: 'reference link 引用文章 引用画板 页面链接', hint: '', apply: c => c },
   {
     name: '画板',
     icon: PenTool,
@@ -133,7 +135,7 @@ function matches(item: Item, raw: string) {
   return item.name.includes(query) || item.keywords.split(' ').some((word) => word.includes(query));
 }
 type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
-export function useSlash(boards: boolean) {
+export function useSlash(boards: boolean, openReference: () => void) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const slash = useMemo(
     () =>
@@ -179,8 +181,10 @@ export function useSlash(boards: boolean) {
                     (item.icon !== PenTool || (boards && editor.schema.nodes.inlineBoard)) &&
                     matches(item, query),
                 ),
-              command: ({ editor, range, props }) =>
-                props.apply(editor.chain().focus().deleteRange(range)).run(),
+              command: ({ editor, range, props }) => {
+                const chain = editor.chain().focus().deleteRange(range);
+                if (props.apply(chain).run() && props.icon === Files) openReference();
+              },
               render: () => {
                 let active: Popup | null = null;
                 let unmount: (() => void) | undefined;
@@ -235,7 +239,7 @@ export function useSlash(boards: boolean) {
           ];
         },
       }),
-    [boards],
+    [boards, openReference],
   );
   useEffect(() => {
     const list = popup?.host.querySelector<HTMLElement>('[role=listbox]');

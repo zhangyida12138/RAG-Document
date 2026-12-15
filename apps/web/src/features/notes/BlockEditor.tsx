@@ -15,6 +15,7 @@ import { boardExtension } from './InlineBoard.tsx';
 import { BubbleMenu } from '@tiptap/react/menus';
 import { readDocument, prefix } from './documentFormat.ts';
 import { useSlash } from './Slash.tsx';
+import { ReferencePicker, referenceExtension } from './PageReference.tsx';
 import {
   Bold,
   Italic,
@@ -26,6 +27,7 @@ import {
   CodeXml,
   Pilcrow,
   Link2,
+  Files,
   Undo2,
   Redo2,
   Strikethrough,
@@ -37,7 +39,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import Collaboration from '@tiptap/extension-collaboration';
 import type { Doc } from 'yjs';
 import { Markdown } from '@tiptap/markdown';
-import { useRef, useEffect, useState, useImperativeHandle, type Ref } from 'react';
+import { useCallback, useRef, useEffect, useState, useImperativeHandle, type Ref } from 'react';
 import { Plugin, AllSelection, TextSelection } from '@tiptap/pm/state';
 import { Button, Group } from '@mantine/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
@@ -66,7 +68,7 @@ const commands = [
 ] as const;
 
 const icons = [Pilcrow, Heading2, List, ListOrdered, ListChecks, Quote, CodeXml, Bold, Italic, Strikethrough];
-function Toolbar({ editor }: { editor: Editor }) {
+function Toolbar({ editor, openReference }: { editor: Editor; openReference: () => void }) {
   const ink = useEditorState({editor,selector:({editor:e})=>e.getAttributes('textStyle').color ?? '#202938'});
   const active = useEditorState({
     editor,
@@ -107,6 +109,10 @@ function Toolbar({ editor }: { editor: Editor }) {
           onClick={() => setUrl(editor.getAttributes('link').href ?? '')}
         >
           <Link2 size={17} />
+        </ActionIcon>
+        <ActionIcon variant="subtle" color="gray" aria-label="引用页面" title="引用文章或画板"
+          onMouseDown={e => e.preventDefault()} onClick={openReference}>
+          <Files size={17} />
         </ActionIcon>
         <Divider orientation="vertical" mx={4} />
         <ActionIcon
@@ -170,7 +176,9 @@ type Props = {
 export default function BlockEditor({ startBody, initial, onChange, doc, readOnly, awareness }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const boards = useCan()('board');
-  const { slash, panel } = useSlash(boards);
+  const [picking, setPicking] = useState(false);
+  const openReference = useCallback(() => setPicking(true), []);
+  const { slash, panel } = useSlash(boards, openReference);
   const editor = useEditor(
     {
       editable: !readOnly,
@@ -182,6 +190,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
           addProseMirrorPlugins: () => [new Plugin({ view: resizeView })],
         }),
         slash,
+        referenceExtension,
         ...(awareness
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
@@ -263,7 +272,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
           options={{ placement: 'top', offset: 10 }}
         >
           <div className={styles.formatBar}>
-            <Toolbar editor={editor} />
+            <Toolbar editor={editor} openReference={openReference} />
           </div>
         </BubbleMenu>
       )}
@@ -274,6 +283,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
         {!readOnly && <BlockHandle editor={editor} />}
       </div>
       {panel}
+      {picking && !readOnly && <ReferencePicker editor={editor} close={() => setPicking(false)} />}
     </>
   );
 }

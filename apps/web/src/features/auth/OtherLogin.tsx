@@ -19,7 +19,7 @@ type Props = {
 };
 
 const logos = {
-  wechat: new URL('./wechat.png', import.meta.url).href,
+  wechat: new URL('./wechat.svg', import.meta.url).href,
   feishu: new URL('./feishu.svg', import.meta.url).href,
 };
 export function OtherLogin({ bind = false, returnTo = '/', register, pending, children }: Props) {
@@ -138,7 +138,7 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
           return (
             <button key={provider} type="button" title={label} aria-label={label} className={classes.social}
               disabled={busy || pending} onClick={() => start(provider)}>
-              <img width="28" height="28" src={logos[provider]} alt="" />
+              <img width="34" height="34" src={logos[provider]} alt="" />
             </button>
           );
         })}

@@ -7,25 +7,13 @@ import Board from './Board.tsx';
 import { fitBoard, paint, paintLink, imageCache, type Shape } from './boardModel.ts';
 import { inlineBoard } from './boardNode.ts';
 
-function Preview({
-  doc,
-  id,
-  readOnly,
-  blockId,
-  indent,
-}: {
-  blockId: string;
-  indent: number;
-  doc: Y.Doc;
-  id: string;
-  readOnly: boolean;
+export function BoardThumbnail({doc, mapKey, height, readOnly}: {
+  doc: Y.Doc; mapKey: string; height: number; readOnly: boolean;
 }) {
   const dark = useComputedColorScheme('light') === 'dark';
   const canvas = useRef<HTMLCanvasElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
-  const [opened, setOpened] = useState(false);
   const [empty, setEmpty] = useState(true);
-  const shapes = doc.getMap<Shape>('board:' + id);
+  const shapes = doc.getMap<Shape>(mapKey);
   useEffect(() => {
     const el = canvas.current!;
     let frame = 0;
@@ -49,7 +37,7 @@ function Preview({
     const schedule = () => {
       if (!frame) frame = requestAnimationFrame(draw);
     };
-    const cache = imageCache(doc.getMap<Uint8Array>('images:board:' + id), schedule);
+    const cache = imageCache(doc.getMap<Uint8Array>('images:' + mapKey), schedule);
     const resize = new ResizeObserver(schedule);
     resize.observe(el);
     shapes.observe(schedule);
@@ -59,7 +47,51 @@ function Preview({
       shapes.unobserve(schedule);
       cancelAnimationFrame(frame);
     };
-  }, [shapes, doc, id, dark]);
+  }, [shapes, doc, mapKey, dark]);
+  return (
+    <>
+        <canvas
+          ref={canvas}
+          aria-label="画板缩略图"
+          style={{ display: 'block', width: '100%', height }}
+        />
+        {empty && (
+          <span
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 8,
+              fontSize: 14,
+              color: '#586579',
+              pointerEvents: 'none',
+            }}
+          >
+            <PenTool size={17} />
+            {readOnly ? '空白画板' : '双击编辑画板'}
+          </span>
+        )}
+    </>
+  );
+}
+
+function Preview({
+  doc,
+  id,
+  readOnly,
+  blockId,
+  indent,
+}: {
+  blockId: string;
+  indent: number;
+  doc: Y.Doc;
+  id: string;
+  readOnly: boolean;
+}) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState(false);
   function open() {
     trigger.current?.focus({ preventScroll: true });
     setOpened(true);
@@ -85,29 +117,7 @@ function Preview({
           userSelect: 'none',
         }}
       >
-        <canvas
-          ref={canvas}
-          aria-label="画板缩略图"
-          style={{ display: 'block', width: '100%', height: 220 }}
-        />
-        {empty && (
-          <span
-            style={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              gap: 8,
-              fontSize: 14,
-              color: '#586579',
-              pointerEvents: 'none',
-            }}
-          >
-            <PenTool size={17} />
-            {readOnly ? '空白画板' : '双击编辑画板'}
-          </span>
-        )}
+        <BoardThumbnail doc={doc} mapKey={"board:" + id} height={220} readOnly={readOnly} />
         <ActionIcon
           ref={trigger}
           variant="white"

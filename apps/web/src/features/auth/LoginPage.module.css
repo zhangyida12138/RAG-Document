@@ -67,14 +67,17 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  background: #fff;
-  border: 1px solid #dce3ef;
-  box-shadow: 0 2px 5px #10206008;
+  background: transparent;
+  padding: 0;
+  border: 0;
   cursor: pointer;
 }
-.social:hover, .social:focus-visible {
-  border-color: #699af2;
-  box-shadow: 0 3px 10px #2456a820;
+.social:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .social img { transition: transform 150ms ease; }
+  .social:enabled:hover img { transform: scale(1.1); }
 }
 .social:disabled { opacity: .6; cursor: wait; }
 .card label {

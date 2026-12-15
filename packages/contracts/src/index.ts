@@ -12,6 +12,19 @@ export const DISPLAY_NAME_MAX_LENGTH = 40;
 
 export const NOTE_TITLE_MAX_LENGTH = 200;
 export const NOTE_CONTENT_MAX_LENGTH = 200_000;
+export const referenceModes = ['title', 'url', 'thumbnail'] as const;
+export type ReferenceMode = typeof referenceModes[number];
+export const referenceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export type ReferenceTarget = {
+  id: string;
+  title: string;
+  name?: string;
+  spaceId?: string | null;
+  space?: string | null;
+  board?: boolean;
+  content?: string;
+  snapshot?: string;
+};
 // Reserve space for JSON escaping and collaborative edits below the 1 MiB request limit.
 export const NOTE_IMAGE_MAX_LENGTH = 700_000;
 
@@ -239,6 +252,8 @@ export type NoteRecord = {
 
 /** 列表只给文档树需要的字段，不带正文。 */
 export type NoteSummary = {
+  organization?: 'pinned' | 'filed' | null;
+  canOrganize?: boolean;
   mine?: boolean;
   visible?: boolean;
   published?: boolean;

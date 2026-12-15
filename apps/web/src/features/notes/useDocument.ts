@@ -346,7 +346,9 @@ export function useDocument(enabled = true): UseDocumentResult {
         setListStatus('ready');
         if (activeIdRef.current === null) {
           const documents = items.filter((n) => !n.folder);
-          const first = documents.find((n) => n.id === location.hash.slice(1)) ?? documents[0];
+          const first = documents.find((n) => n.id === location.hash.slice(1))
+            ?? documents.find(n => n.organization === 'pinned')
+            ?? documents.find(n => n.organization !== 'filed');
           if (first !== undefined) {
             selectNote(first.id);
           }

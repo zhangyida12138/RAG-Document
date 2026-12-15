@@ -4,6 +4,7 @@ import { pack, type Format } from './archives.ts';
 import { importContent } from './importFiles.ts';
 import { layoutExtensions } from './layout.ts';
 import { inlineBoard } from './boardNode.ts';
+import { pageReference } from './referenceNode.ts';
 import { MarkdownManager } from '@tiptap/markdown';
 import StarterKit from '@tiptap/starter-kit';
 import TaskItem from '@tiptap/extension-task-item';
@@ -14,6 +15,7 @@ import { NOTE_CONTENT_MAX_LENGTH, NOTE_IMAGE_MAX_LENGTH, validateCreateNote } fr
 const extensions = [
   ...layoutExtensions,
   inlineBoard,
+  pageReference,
   StarterKit, TextStyle, Color, FontFamily,
   TaskItem.configure({ nested: true }),
   TaskList,
