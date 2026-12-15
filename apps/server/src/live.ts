@@ -1,3 +1,5 @@
+import { saveVersion } from './store/versions.ts';
+import { errors } from './http/errors.ts';
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
@@ -11,7 +13,7 @@ import { Extension, getSchema, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import { prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap';
+import { prosemirrorToYXmlFragment, prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap';
 import { validSequence, blockTypes, SESSION_COOKIE_NAME } from '@ragdoc/contracts';
 import { referenceId, referenceUrl, referenceModes, type ReferenceMode } from '@ragdoc/contracts';
 import { digestSessionToken } from './security/session-token.ts';
@@ -251,6 +253,45 @@ async function access(db: Pool | PoolConnection, peer: Peer, root: string | unde
 }
 const base64 = (data: Uint8Array) => Buffer.from(data).toString('base64');
 
+// 在当前 Y.Doc 上协调历史正文，保留客户端时钟及独立的内嵌画板、图片数据。
+export function restoreBody(snapshot: Buffer, target: string, current: string, allowBoard: boolean) {
+  const markdown = current.startsWith(MARKDOWN_PREFIX);
+  if (current === board || target === board || target.startsWith(MARKDOWN_PREFIX) !== markdown)
+    throw errors.validation('页面类型已变化', []);
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, snapshot);
+  // 已经落盘的富文本直接按服务端模式解析，避免生成第二份临时 Y.Doc。
+  const wanted = schema.nodeFromJSON(target.startsWith(rich)
+    ? JSON.parse(target.slice(rich.length))
+    : { type: 'doc', content: (markdown ? target.slice(MARKDOWN_PREFIX.length) : target)
+        .split(/\r\n?|\n/).map(line => ({ type: 'paragraph', content: line ? [{ type: 'text', text: line }] : [] })) });
+  wanted.check();
+  if (!allowBoard) {
+    const existing = new Set<string>();
+    schema.nodeFromJSON(yDocToProsemirrorJSON(doc, 'default')).descendants(node => {
+      if (node.type.name === 'inlineBoard') existing.add(node.attrs.id);
+    });
+    wanted.descendants(node => {
+      if (node.type.name === 'inlineBoard' && !existing.has(node.attrs.id))
+        throw errors.validation('没有恢复画板的权限', []);
+    });
+  }
+  const updates: Uint8Array[] = [];
+  doc.on('update', update => updates.push(update));
+  prosemirrorToYXmlFragment(wanted, doc.getXmlFragment('default'));
+  const json = yDocToProsemirrorJSON(doc, 'default');
+  const restored = schema.nodeFromJSON(json);
+  restored.check();
+  if (!restored.eq(wanted)) throw errors.validation('历史正文校验失败', []);
+  const repaired = identify(doc);
+  const content = markdown ? MARKDOWN_PREFIX + restored.textBetween(0, restored.content.size, '\n')
+    : rich + JSON.stringify(repaired ? yDocToProsemirrorJSON(doc, 'default') : json);
+  if (!updates.length || content === current) throw errors.validation('当前正文已与所选版本一致', []);
+  const bytes = Buffer.from(Y.encodeStateAsUpdate(doc));
+  if (content.length > 1000000 || bytes.length > 2000000) throw errors.validation('恢复后文档超过大小限制', []);
+  return { content, bytes, update: Y.mergeUpdates(updates) };
+}
+
 export function attachLive(server: Server, pool: Pool, config: AppConfig) {
   const ws = new WebSocketServer({ noServer: true, maxPayload: 3 * 1024 * 1024 });
   let nextPeer = 0;
@@ -307,9 +348,9 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       const doc = row.snapshot ? new Y.Doc() : initial(row.content);
       if (row.snapshot) Y.applyUpdate(doc, row.snapshot);
       const markdown = row.content.startsWith(MARKDOWN_PREFIX);
-      if (!data && row.content !== board && !markdown) {
+      if (!data && row.content !== board) {
         repair = identify(doc);
-        if (repair) {
+        if (repair && !markdown) {
           const projection = rich + JSON.stringify(yDocToProsemirrorJSON(doc, 'default'));
           await db.execute('UPDATE notes SET content=? WHERE id=?', [projection, peer.id]);
         }
@@ -347,7 +388,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
           return;
         }
         if (row.content !== board) {
-          if (!markdown) repair = identify(doc);
+          repair = identify(doc);
           const json = yDocToProsemirrorJSON(doc, 'default');
           const parsed = schema.nodeFromJSON(json);
           parsed.check();
@@ -374,6 +415,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
             ? MARKDOWN_PREFIX + parsed.textBetween(0, parsed.content.size, '\n')
             : rich + JSON.stringify(json);
           if (projection.length > 1000000) throw new RangeError();
+          await saveVersion(db, peer.id, peer.userId, peer.name, row.content, projection);
           await db.execute('UPDATE notes SET content=?, updated_at=UTC_TIMESTAMP(3) WHERE id=?', [
             projection,
             peer.id,
@@ -505,9 +547,18 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
           p.socket.close(1011);
         });
   }, 4000);
-  return () => {
-    clearInterval(interval);
-    for (const socket of ws.clients) socket.terminate();
-    ws.close();
+  return {
+    async broadcast(id: string, update?: Uint8Array) {
+      const message = update ? { update: base64(update) } : { commentsChanged: true };
+      await Promise.all([...peers].filter(p => p.id === id).map(async p => {
+        try { if (await check(p)) send(p, message); }
+        catch { p.socket.close(1011); }
+      }));
+    },
+    close() {
+      clearInterval(interval);
+      for (const socket of ws.clients) socket.terminate();
+      ws.close();
+    },
   };
 }

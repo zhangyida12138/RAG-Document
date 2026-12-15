@@ -1,3 +1,4 @@
+import { commentOn } from './Comments.tsx';
 import type { Editor } from '@tiptap/react';
 import { Menu } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
@@ -451,6 +452,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         </button>
       </Menu.Target>
       <Menu.Dropdown>
+        <Menu.Item onClick={() => commentOn(editor, selected)}>批注内容块</Menu.Item>
         <Menu.Item leftSection={<Minus size={16} />} onClick={insertDivider}>在下方插入分割线</Menu.Item>
         <Menu.Divider />
         <Menu.Item onClick={() => step(-1)}>上移</Menu.Item>

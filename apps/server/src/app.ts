@@ -1,3 +1,5 @@
+import { comments } from './routes/comments.ts';
+import { versions } from './routes/versions.ts';
 import { uploadMedia, readMedia } from './routes/media.ts';
 import { handleSearch } from './routes/search.ts';
 import { handleLinkPreview } from './routes/linkPreview.ts';
@@ -87,6 +89,10 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/link-preview', handler: handleLinkPreview },
   { method: 'POST', pathname: '/api/note-search', handler: handleSearch },
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
+  { method: 'GET', pathname: '/api/notes/:id/comments', handler: comments },
+  { method: 'POST', pathname: '/api/notes/:id/comments', handler: comments },
+  { method: 'GET', pathname: '/api/notes/:id/versions', handler: versions },
+  { method: 'POST', pathname: '/api/notes/:id/versions', handler: versions },
   { method: 'POST', pathname: '/api/notes/:id/media', handler: uploadMedia },
   { method: 'GET', pathname: '/api/media/:id', handler: readMedia },
   { method: 'POST', pathname: '/api/notes', handler: handleCreateNote },
@@ -171,6 +177,7 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
         method,
         cookies,
         params: match.params,
+        broadcast: live?.broadcast,
         clientIp: parseClientIp(req, config),
         now: config.now(),
         config,
@@ -196,9 +203,9 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
     void handle(req, res);
   });
 
-  const stopLive = stores.mysql ? attachLive(server, stores.mysql, config) : undefined;
+  const live = stores.mysql ? attachLive(server, stores.mysql, config) : undefined;
   async function close(): Promise<void> {
-    stopLive?.();
+    live?.close();
     const closed = new Promise<void>((resolve, reject) => {
       server.close((error) => {
         if (error === undefined || error === null) {

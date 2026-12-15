@@ -91,6 +91,8 @@ export function useLive(id?: string) {
       socket.onmessage = (event) => {
         heartbeat();
         const msg = JSON.parse(event.data);
+        if (msg.commentsChanged || (msg.initial && ready === false))
+          window.dispatchEvent(new CustomEvent('ragdoc:comments', { detail: id }));
         if (msg.initial) {
           Y.applyUpdate(doc, bytes(msg.initial), 'remote');
           stateReadOnly = msg.role === 'reader';

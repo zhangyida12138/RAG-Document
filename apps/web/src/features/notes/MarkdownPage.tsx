@@ -1,3 +1,6 @@
+import { Comments, commentMarks } from './Comments.tsx';
+import { layout } from './layout.ts';
+import { EditHistory } from './EditHistory.tsx';
 import { FindPanel, findExtension } from './FindPanel.tsx';
 import { SegmentedControl } from '@mantine/core';
 import { EditorContent, useEditor } from '@tiptap/react';
@@ -39,7 +42,7 @@ export default function MarkdownPage({ noteId, doc, initial, readOnly, save, sta
   const [mode, setMode] = useState(readOnly ? '预览' : '编辑');
   const [source, setSource] = useState(initial);
   const editor = useEditor({
-    extensions: [Document, Paragraph, Text, findExtension, ...(doc ? [Collaboration.configure({ document: doc })] : [])],
+    extensions: [Document, Paragraph, Text, layout, findExtension, commentMarks, ...(doc ? [Collaboration.configure({ document: doc })] : [])],
     editable: !readOnly,
     content: doc ? undefined : {
       type: 'doc',
@@ -77,6 +80,8 @@ export default function MarkdownPage({ noteId, doc, initial, readOnly, save, sta
   }, [editor, readOnly, startBody]);
   return (
     <>
+      {editor && doc && <Comments editor={editor} noteId={noteId} source={mode === '编辑'} showSource={() => setMode('编辑')} />}
+      {editor && <EditHistory editor={editor} noteId={noteId} markdown shared={!!doc} readOnly={readOnly} />}
       {editor && <FindPanel editor={editor} noteId={noteId} mode={mode} setMode={setMode} />}
       <SegmentedControl data={['编辑', '预览']} value={mode} onChange={setMode} size="xs" mb="md" />
       <EditorContent hidden={mode !== '编辑'} className={classes.markdownSource} editor={editor} />

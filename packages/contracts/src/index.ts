@@ -53,6 +53,15 @@ export const mediaTypes = {
   audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm', 'audio/flac'],
 };
 export type MediaKind = keyof typeof mediaTypes;
+export type NoteComment = {
+  id: string; parentId: string | null; blockId: string | null; excerpt: string;
+  author: string; body: string; createdAt: string; resolved: boolean; canResolve: boolean;
+};
+export type VersionEntry = {
+  seq: number; authorId: string; author: string; time: number; restoredFrom: number | null;
+};
+export type VersionPreview = { before: string; after: string; revision: number };
+
 export type MediaRef = { id: string; kind: MediaKind; name: string };
 
 export const NOTE_IMAGE_MAX_LENGTH = 700_000;

@@ -1,0 +1,16 @@
+.marked {
+  box-shadow: -3px 0 0 var(--mantine-color-yellow-6);
+  background-color: light-dark(#fff8dc85, #efb42f18);
+}
+.quote {
+  border-left: 3px solid var(--mantine-color-yellow-6);
+  padding: 5px 10px;
+  color: var(--app-muted);
+  font-size: var(--mantine-font-size-sm);
+  overflow-wrap: anywhere;
+}
+.reply {
+  margin-left: 10px;
+  padding-left: 12px;
+  border-left: 2px solid var(--app-surface-border);
+}

@@ -1,3 +1,6 @@
+import { Comments, commentMarks, commentOn } from './Comments.tsx';
+import { MessageSquare } from 'lucide-react';
+import { EditHistory } from './EditHistory.tsx';
 import { mediaTypes, type MediaKind } from '@ragdoc/contracts';
 import { insertFiles, mediaDrop } from './localMedia.ts';
 import { Paperclip } from 'lucide-react';
@@ -115,6 +118,10 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
         >
           <Link2 size={17} />
         </ActionIcon>
+        <ActionIcon variant="subtle" color="gray" aria-label="批注内容块" title="批注内容块"
+          onMouseDown={e => e.preventDefault()} onClick={() => commentOn(editor)}>
+          <MessageSquare size={17} />
+        </ActionIcon>
         <ActionIcon variant="subtle" color="gray" aria-label="引用页面" title="引用文章、画板或网页"
           onMouseDown={e => e.preventDefault()} onClick={openReference}>
           <Files size={17} />
@@ -208,6 +215,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         slash,
         referenceExtension,
         findExtension,
+        commentMarks,
         ...(awareness
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
@@ -315,6 +323,8 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         {!readOnly && <TableTools host={host} editor={editor} />}
         {!readOnly && <BlockHandle editor={editor} />}
       </div>
+      {doc && <Comments editor={editor} noteId={noteId} />}
+      <EditHistory editor={editor} noteId={noteId} shared={!!doc} readOnly={readOnly} />
       <FindPanel noteId={noteId} editor={editor} />
       {panel}
       {picking && !readOnly && <ReferencePicker editor={editor} close={() => setPicking(false)} />}

@@ -213,6 +213,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
               >
                 <PanelLeft size={19} />
               </ActionIcon>
+              <div id="comments" style={{ display: 'flex' }} />
+              <div id="edit-history" style={{ display: 'flex' }} />
               <div id="save-feedback" className={classes.feedback} />
             </Group>
 

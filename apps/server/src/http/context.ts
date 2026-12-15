@@ -11,6 +11,7 @@ import type { Stores } from '../store/types.ts';
 
 export type RequestContext = {
   actor?: string;
+  broadcast?: (id: string, update?: Uint8Array) => Promise<void>;
   req: IncomingMessage;
   res: ServerResponse;
   url: URL;
