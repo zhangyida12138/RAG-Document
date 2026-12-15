@@ -1,6 +1,7 @@
 import { commentOn } from './Comments.tsx';
 import type { Editor } from '@tiptap/react';
 import { Menu } from '@mantine/core';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEffect, useRef, useState } from 'react';
 import { GripVertical, Minus } from 'lucide-react';
 import { indent, unwrapLastColumn } from './layout.ts';
@@ -75,6 +76,12 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   function close() {
     opened.current = false;
     select('');
+  }
+  function clearNodeSelection() {
+    const { state, view } = editor;
+    const selection = state.selection;
+    if (!(selection instanceof NodeSelection)) return;
+    view.dispatch(state.tr.setSelection(TextSelection.near(state.doc.resolve(selection.from), 1)));
   }
   function singleColumn() {
     const pos = position(editor, selected);
@@ -393,6 +400,15 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       if (drag && e.key === 'Escape') stop();
     }
     document.addEventListener('keydown', cancel);
+    function outside(e: PointerEvent) {
+      if (!opened.current) return;
+      const target = e.target;
+      if (!(target instanceof Element)) return;
+      if (grip.contains(target) || target.closest('[data-block-menu]')) return;
+      close();
+      clearNodeSelection();
+    }
+    document.addEventListener('pointerdown', outside, true);
     host.addEventListener('pointermove', hover);
     host.addEventListener('pointerleave', leave);
     grip.addEventListener('pointerdown', down);
@@ -415,6 +431,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       pin();
       editor.off('selectionUpdate', focusBlock);
       document.removeEventListener('keydown', cancel);
+      document.removeEventListener('pointerdown', outside, true);
       clear();
       if (drag) stop();
     };
@@ -425,7 +442,10 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       returnFocus={false}
       opened={!!selected}
       onChange={(v) => {
-        if (!v) close();
+        if (!v) {
+          close();
+          clearNodeSelection();
+        }
         else if (clicked.current) {
           const pos = position(editor, clicked.current);
           if (pos < 0) return;
@@ -451,7 +471,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
           <GripVertical size={16} />
         </button>
       </Menu.Target>
-      <Menu.Dropdown>
+      <Menu.Dropdown data-block-menu="">
         <Menu.Item onClick={() => commentOn(editor, selected)}>批注内容块</Menu.Item>
         <Menu.Item leftSection={<Minus size={16} />} onClick={insertDivider}>在下方插入分割线</Menu.Item>
         <Menu.Divider />

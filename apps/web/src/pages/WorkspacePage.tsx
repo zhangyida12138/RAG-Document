@@ -213,9 +213,12 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
               >
                 <PanelLeft size={19} />
               </ActionIcon>
+              <div id="save-feedback" className={classes.feedback} />
+            </Group>
+
+            <Group className={classes.headerCenter} gap={isMobile ? 0 : 4} wrap="nowrap">
               <div id="comments" style={{ display: 'flex' }} />
               <div id="edit-history" style={{ display: 'flex' }} />
-              <div id="save-feedback" className={classes.feedback} />
             </Group>
 
             <Group gap={isMobile ? 0 : 4} wrap="nowrap">
