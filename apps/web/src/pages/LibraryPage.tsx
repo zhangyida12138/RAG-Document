@@ -1,3 +1,4 @@
+import { useDocumentClick } from '../features/notes/useDocumentClick.ts';
 import { message } from '../components/message.tsx';
 import { useState, useEffect } from 'react';
 import { PublishConfirm } from '../features/notes/PublishConfirm.tsx';
@@ -40,6 +41,7 @@ type Data = AccessPolicy & { items: Item[] };
 export default function LibraryPage() {
   const [data, setData] = useState<Data>();
   const [q, setQ] = useState('');
+  const documentClick = useDocumentClick();
   const [filter, setFilter] = useState(location.hash === '#archived' ? '已归档' : '全部');
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -187,6 +189,10 @@ export default function LibraryPage() {
                     ) : (
                       <Text
                         component="a"
+                        onClick={event => {
+                          const url = event.currentTarget.href;
+                          documentClick(event, url, () => location.assign(url));
+                        }}
                         href={'/' + (n.spaceId ? '?space=' + encodeURIComponent(n.spaceId) : '') + '#' + n.id}
                         fw={600}
                         truncate

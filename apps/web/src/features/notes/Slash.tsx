@@ -36,7 +36,7 @@ type Item = {
 };
 const options: Item[] = [
   { name: '正文', icon: Pilcrow, keywords: 'text paragraph p', hint: '', apply: (c) => c.setParagraph() },
-  { name: '引用页面', icon: Files, keywords: 'reference link 引用文章 引用画板 页面链接', hint: '', apply: c => c },
+  { name: '引用页面', icon: Files, keywords: 'reference link url 网页 网址 引用文章 引用画板 页面链接', hint: '', apply: c => c },
   {
     name: '画板',
     icon: PenTool,

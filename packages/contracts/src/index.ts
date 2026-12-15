@@ -15,6 +15,25 @@ export const NOTE_CONTENT_MAX_LENGTH = 200_000;
 export const referenceModes = ['title', 'url', 'thumbnail'] as const;
 export type ReferenceMode = typeof referenceModes[number];
 export const referenceId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 单条网页链接，禁止凭据、控制字符和非 HTTP 协议。 */
+export function referenceUrl(value: unknown): URL | null {
+  if (typeof value !== 'string' || value.length > 4096 || !/^https?:\/\//i.test(value)
+    || /[\s\x00-\x1f\x7f\\]/.test(value)) return null;
+  try {
+    const url = new URL(value);
+    return url.username || url.password || url.href.length > 4096 ? null : url;
+  } catch { return null; }
+}
+
+export type SearchHit = {
+  id: string;
+  title: string;
+  name?: string | null;
+  space?: string | null;
+  spaceId?: string | null;
+  snippet: string;
+};
+
 export type ReferenceTarget = {
   id: string;
   title: string;

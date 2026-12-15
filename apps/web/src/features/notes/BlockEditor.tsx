@@ -1,3 +1,5 @@
+import { FindPanel, findExtension } from './FindPanel.tsx';
+import { pasteReference } from './referenceNode.ts';
 import { message } from '../../components/message.tsx';
 import { InkMenu } from './InkMenu.tsx';
 import { FontPicker } from './Fonts.tsx';
@@ -110,7 +112,7 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
         >
           <Link2 size={17} />
         </ActionIcon>
-        <ActionIcon variant="subtle" color="gray" aria-label="引用页面" title="引用文章或画板"
+        <ActionIcon variant="subtle" color="gray" aria-label="引用页面" title="引用文章、画板或网页"
           onMouseDown={e => e.preventDefault()} onClick={openReference}>
           <Files size={17} />
         </ActionIcon>
@@ -165,6 +167,7 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
 }
 
 type Props = {
+  noteId: string;
   startBody: Ref<() => void>;
   awareness?: Awareness;
   doc?: Doc;
@@ -173,7 +176,7 @@ type Props = {
   onChange: (patch: Partial<DocumentDraft>) => void;
 };
 
-export default function BlockEditor({ startBody, initial, onChange, doc, readOnly, awareness }: Props) {
+export default function BlockEditor({ noteId, startBody, initial, onChange, doc, readOnly, awareness }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const boards = useCan()('board');
   const [picking, setPicking] = useState(false);
@@ -191,6 +194,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
         }),
         slash,
         referenceExtension,
+        findExtension,
         ...(awareness
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
@@ -215,7 +219,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
       editorProps: {
         handleKeyDown: blockKeys,
         transformCopied: copyBlocks,
-        handlePaste: pasteBlocks,
+        handlePaste: (view, event, slice) => pasteReference(view, event) || pasteBlocks(view, event, slice),
         attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' },
       },
     },
@@ -282,6 +286,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
         {!readOnly && <TableTools host={host} editor={editor} />}
         {!readOnly && <BlockHandle editor={editor} />}
       </div>
+      <FindPanel noteId={noteId} editor={editor} />
       {panel}
       {picking && !readOnly && <ReferencePicker editor={editor} close={() => setPicking(false)} />}
     </>

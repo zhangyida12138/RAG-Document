@@ -1,3 +1,4 @@
+import { useDocumentClick } from './useDocumentClick.ts';
 import { message, ErrorMessage } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
 import { ArticleMenu } from './ArticleMenu.tsx';
@@ -6,6 +7,8 @@ import { useLocalStorage } from '@mantine/hooks';
 import { postJson } from '../../api/http.ts';
 import { changeNode, spaceId } from './api.ts';
 import {
+  Search,
+  X,
   Folder,
   Pin,
   Archive,
@@ -18,7 +21,7 @@ import {
   PenTool,
   RotateCw,
 } from 'lucide-react';
-import { Modal, Menu, TextInput, ActionIcon, UnstyledButton } from '@mantine/core';
+import { Highlight, Modal, Menu, TextInput, ActionIcon, UnstyledButton } from '@mantine/core';
 import { useMemo, useState } from 'react';
 import type { CSSProperties, DragEvent } from 'react';
 
@@ -161,6 +164,7 @@ export function DocumentTree({
   onNavigate,
 }: DocumentTreeProps) {
   const can = useCan();
+  const documentClick = useDocumentClick();
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
@@ -171,7 +175,13 @@ export function DocumentTree({
   const collapsed = useMemo(() => new Set(folded), [folded]);
   const visible = useMemo(() => notes.filter(n => n.organization !== 'filed'), [notes]);
   const parents = useMemo(() => new Set(visible.map((n) => n.parentId)), [visible]);
-  const rows = useMemo(() => flattenTree(visible, collapsed), [visible, collapsed]);
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const rows = useMemo(() => {
+    if (!query) return flattenTree(visible, collapsed);
+    return flattenTree(visible, new Set()).filter(({ note }) =>
+      !note.folder && [note.name, note.title].some(name => name?.toLowerCase().includes(query)));
+  }, [visible, collapsed, query]);
   function toggle(id: string) {
     setFolded((prev) => (prev.includes(id) ? prev.filter((v) => v !== id) : [...prev, id]));
   }
@@ -214,7 +224,7 @@ export function DocumentTree({
       setBusy(false);
     }
   }
-  const draggable = onMove !== undefined;
+  const draggable = !query && onMove !== undefined;
 
   // 排到展开的分支后方时，指示线应紧跟其最后一个可见后代。
   const anchor = rows.findIndex(row => row.note.id === dropTarget?.rowId);
@@ -338,7 +348,16 @@ export function DocumentTree({
         </Group>
       </Group>
 
-      {!collapsed.has('root') && (
+      <TextInput size="xs" aria-label="搜索文档名" placeholder="搜索文档名" value={search}
+        leftSection={<Search size={14} />}
+        onChange={event => setSearch(event.currentTarget.value)}
+        onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) setSearch(''); }}
+        rightSection={search && (
+          <ActionIcon size="xs" variant="subtle" color="gray" aria-label="清空文档搜索" onClick={() => setSearch('')}>
+            <X size={14} />
+          </ActionIcon>
+        )} />
+      {(query || !collapsed.has('root')) && (
         <ScrollArea className={classes.treeScroll} type="hover" offsetScrollbars>
           {status === 'loading' ? <TreeSkeleton /> : null}
 
@@ -354,7 +373,7 @@ export function DocumentTree({
           {status === 'ready' && rows.length === 0 ? (
             <Stack gap={4} align="center" className={classes.treeEmpty}>
               <Text size="sm" fw={500}>
-                还没有文档
+                {query ? '没有匹配的文档' : '还没有文档'}
               </Text>
             </Stack>
           ) : null}
@@ -371,10 +390,10 @@ export function DocumentTree({
                   !readOnly &&
                   !(!item.spaceId && item.sharedRole) &&
                   item.sharedRole !== 'reader';
-                const label = display(item);
+                const label = query && !display(item).toLowerCase().includes(query) ? item.title : display(item);
                 const isDragging = row.note.id === draggingId;
                 const drop = marker === index ? dropTarget?.position : undefined;
-                const style = { '--row-depth': row.depth, '--drop-depth': targetRow?.depth } as CSSProperties;
+                const style = { '--row-depth': query ? 0 : row.depth, '--drop-depth': targetRow?.depth } as CSSProperties;
                 return (
                   <div
                     key={row.note.id}
@@ -395,7 +414,7 @@ export function DocumentTree({
                       }
                     }}
                   >
-                    {parents.has(row.note.id) ? (
+                    {!query && parents.has(row.note.id) ? (
                       <ActionIcon
                         aria-label={(collapsed.has(row.note.id) ? '展开' : '收起') + label}
                         aria-expanded={!collapsed.has(row.note.id)}
@@ -429,7 +448,8 @@ export function DocumentTree({
                           <FileText size={16} />
                         )
                       }
-                      label={(row.note.sharedRole ? '共享 · ' : '') + label}
+                      label={query ? <Highlight component="span" inherit highlight={search.trim()}>{label}</Highlight>
+                        : (row.note.sharedRole ? '共享 · ' : '') + label}
                       rightSection={
                         item.mine && !item.published ? (
                           <Text size="xs" c="dimmed">
@@ -445,13 +465,15 @@ export function DocumentTree({
                         handleDragStart(event, row.note);
                       }}
                       onDragEnd={handleDragEnd}
-                      onClick={() => {
+                      onClick={event => {
                         if (item.folder) {
                           toggle(item.id);
                           return;
                         }
-                        onSelect(row.note.id);
-                        onNavigate?.();
+                        documentClick(event, location.pathname + location.search + '#' + item.id, () => {
+                          onSelect(item.id);
+                          onNavigate?.();
+                        });
                       }}
                     />
                     {(writable || personal) && (

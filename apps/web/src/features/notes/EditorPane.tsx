@@ -15,6 +15,7 @@ import type { ActiveStatus, DocumentDraft, SaveStatus } from './useDocument.ts';
 import classes from './notes.module.css';
 
 export type EditorPaneProps = {
+  noteId: string;
   ancestors?: { id: string; title: string; folder?: boolean; name?: string }[];
   onNavigate?: (id: string) => void;
   activeStatus: ActiveStatus;
@@ -36,6 +37,7 @@ const Board = lazy(() => import('./Board.tsx'));
 const BlockEditor = lazy(() => import('./BlockEditor.tsx'));
 
 export function EditorPane({
+  noteId,
   ancestors,
   onNavigate,
   activeStatus,
@@ -237,6 +239,7 @@ export function EditorPane({
               />
             ) : (
               <BlockEditor
+                noteId={noteId}
                 startBody={startBody}
                 awareness={live.room?.awareness}
                 doc={live.room?.doc}

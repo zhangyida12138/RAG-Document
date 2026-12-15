@@ -55,3 +55,15 @@
   white-space: pre-wrap;
 }
 .paper img { max-height: 260px; object-fit: contain; }
+
+.preview .cover { width: 100%; height: 100%; object-fit: cover; margin: 0; }
+.site {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  height: 100%;
+  color: var(--mantine-primary-color-light-color);
+  background: var(--mantine-primary-color-light);
+  overflow-wrap: anywhere;
+}

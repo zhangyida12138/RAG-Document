@@ -1,3 +1,5 @@
+import { handleSearch } from './routes/search.ts';
+import { handleLinkPreview } from './routes/linkPreview.ts';
 import { unpackArchive } from './routes/unpack.ts';
 import { library } from './routes/library.ts';
 import { changePassword } from './routes/auth.ts';
@@ -81,6 +83,8 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/auth/login', handler: handleLogin },
   { method: 'POST', pathname: '/api/auth/logout', handler: handleLogout },
   { method: 'GET', pathname: '/api/auth/session', handler: handleGetSession },
+  { method: 'POST', pathname: '/api/link-preview', handler: handleLinkPreview },
+  { method: 'POST', pathname: '/api/note-search', handler: handleSearch },
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
   { method: 'POST', pathname: '/api/notes', handler: handleCreateNote },
   { method: 'GET', pathname: '/api/notes/:id', handler: handleGetNote },

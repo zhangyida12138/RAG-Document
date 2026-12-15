@@ -1,15 +1,16 @@
+import { openTab } from './useDocumentClick.ts';
 import { useEffect, useRef, useState } from 'react';
-import { ActionIcon, Button, Group, Menu, Modal, SegmentedControl, Select, Stack, Text } from '@mantine/core';
+import { ActionIcon, Button, Group, Menu, Modal, SegmentedControl, Select, TextInput, Stack, Text } from '@mantine/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type Editor, type NodeViewProps } from '@tiptap/react';
 import { DOMSerializer } from '@tiptap/pm/model';
-import { FileText, PenTool, Settings2, Check } from 'lucide-react';
+import { Globe, FileText, PenTool, Settings2, Check } from 'lucide-react';
 import * as Y from 'yjs';
-import { referenceId, referenceModes, type ReferenceMode, type ReferenceTarget } from '@ragdoc/contracts';
-import { requestJson } from '../../api/http.ts';
+import { referenceId, referenceUrl, referenceModes, type ReferenceMode, type ReferenceTarget } from '@ragdoc/contracts';
+import { postJson, requestJson } from '../../api/http.ts';
 import { message } from '../../components/message.tsx';
 import { BoardThumbnail } from './InlineBoard.tsx';
 import { readDocument } from './documentFormat.ts';
-import { pageReference } from './referenceNode.ts';
+import { linkTarget, pageReference } from './referenceNode.ts';
 import styles from './PageReference.module.css';
 
 const labels = { title: '标题', url: 'URL', thumbnail: '缩略图' };
@@ -33,10 +34,13 @@ export function ReferencePicker({ editor, close }: { editor: Editor; close: () =
     });
     return () => { active = false; };
   }, []);
-  const target = targets?.find(n => n.id === selected);
+  const linkInput = useRef<HTMLInputElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [input, setInput] = useState('');
+  const targetId = input.trim() ? linkTarget(input) : selected;
   function insert() {
-    if (!target || editor.isDestroyed || !editor.isEditable) return;
-    const node = { type: 'pageReference', attrs: { targetId: target.id, mode } };
+    if (!targetId || editor.isDestroyed || !editor.isEditable) return;
+    const node = { type: 'pageReference', attrs: { targetId, mode } };
     if (!editor.chain().focus().insertContentAt(editor.state.selection.to, node).run())
       return message.error('无法在当前位置插入引用');
     close();
@@ -44,18 +48,32 @@ export function ReferencePicker({ editor, close }: { editor: Editor; close: () =
   return (
     <Modal opened centered title="引用页面" onClose={close} returnFocus={false}>
       <Stack>
-        <Select data-autofocus searchable label="文章或画板" placeholder="搜索标题或空间"
+        <TextInput ref={linkInput} data-autofocus label="链接地址" placeholder="粘贴文章、画板或网页 URL" value={input}
+          onChange={e => { setInput(e.currentTarget.value); setSelected(null); }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) insert(); }} />
+        <Select searchable dropdownOpened={searchOpen}
+          onDropdownOpen={() => setSearchOpen(true)} onDropdownClose={() => setSearchOpen(false)}
+          onPaste={e => {
+            const value = e.clipboardData.getData('text/plain').trim();
+            if (linkTarget(value)) {
+              e.preventDefault();
+              setInput(value);
+              setSelected(null);
+              setSearchOpen(false);
+              linkInput.current?.focus();
+            }
+          }} label="文章或画板" placeholder="搜索标题或空间"
           nothingFoundMessage={targets ? '没有可引用的页面' : '加载中…'}
           data={(targets ?? []).map(n => ({ value: n.id,
             label: [n.title, n.name !== n.title && n.name, n.board ? '画板' : '文章', n.space || '个人空间'].filter(Boolean).join(' · ') }))}
-          value={selected} onChange={setSelected} />
+          value={selected} onChange={value => { setSelected(value); if (value) setInput(''); }} />
         <SegmentedControl fullWidth aria-label="展示方式" value={mode}
           data={referenceModes.map(value => ({ value, label: labels[value] }))}
           onChange={value => setMode(value as ReferenceMode)} />
         <Text size="xs" c="dimmed">引用不会授予访问权限。按住 Ctrl 点击或双击可在新窗口打开。</Text>
         <Group justify="end">
           <Button variant="default" onClick={close}>取消</Button>
-          <Button disabled={!target} onClick={insert}>插入引用</Button>
+          <Button disabled={!targetId} onClick={insert}>插入引用</Button>
         </Group>
       </Stack>
     </Modal>
@@ -87,12 +105,42 @@ function ArticleImage({ editor, content }: { editor: Editor; content: string }) 
   return <span inert ref={host} className={styles.paper} />;
 }
 
+type WebPage = ReferenceTarget & { image?: string };
+const previews = new Map<string, Promise<Partial<WebPage>>>();
+function webMetadata(url: string) {
+  let request = previews.get(url);
+  if (!request) {
+    request = postJson<Partial<WebPage>>('/api/link-preview', { url }).catch(() => ({}));
+    if (previews.size >= 100) previews.delete(previews.keys().next().value!);
+    previews.set(url, request);
+    setTimeout(() => { if (previews.get(url) === request) previews.delete(url); }, 300000);
+  }
+  return request;
+}
+
+function WebImage({ image, host }: { image?: string; host: string }) {
+  const [failed, setFailed] = useState(false);
+  return image && !failed
+    ? <img className={styles.cover} src={image} alt="" referrerPolicy="no-referrer" loading="lazy" onError={() => setFailed(true)} />
+    : <span className={styles.site}><Globe size={36} />{host}</span>;
+}
+
 function ReferenceView({ node, editor, updateAttributes, selected }: NodeViewProps) {
   const { targetId, mode } = node.attrs;
-  const [result, setResult] = useState<ReferenceTarget | null>();
+  const [result, setResult] = useState<WebPage | null>();
+  const external = referenceUrl(targetId);
+  const href = external?.href;
   const preview = mode === 'thumbnail';
   useEffect(() => {
     let sequence = 0;
+    if (href) {
+      if (mode !== 'url' && new URL(href).origin !== location.origin) {
+        void webMetadata(href).then(meta => {
+          if (!sequence) setResult({ id: href, title: meta.title || new URL(href).hostname, image: meta.image });
+        });
+      }
+      return () => { sequence++; };
+    }
     async function refresh() {
       const request = ++sequence;
       try {
@@ -111,24 +159,25 @@ function ReferenceView({ node, editor, updateAttributes, selected }: NodeViewPro
       sequence++;
       window.removeEventListener('focus', refresh);
     };
-  }, [targetId, preview]);
-  const target = result?.id === targetId ? result : null;
-  const url = target && address(target);
-  const Icon = target?.board ? PenTool : FileText;
+  }, [targetId, preview, href, mode]);
+  const target: WebPage | null = result && result.id === targetId ? result :
+    external ? { id: external.href, title: external.hostname } : null;
+  const url = href || (target && address(target));
+  const Icon = external ? Globe : target?.board ? PenTool : FileText;
   function open() {
-    if (url) window.open(url, '_blank', 'popup,noopener,noreferrer');
+    if (url) openTab(url);
   }
   return (
     <NodeViewWrapper as="span" className={styles.wrapper} data-selected={selected} contentEditable={false}>
       {target && url ? (
         <span role="link" tabIndex={0} className={preview ? styles.card : styles.link}
-          title="Ctrl + 单击或双击打开页面"
+          title={url + ' · Ctrl + 单击或双击打开页面'}
           onClick={e => { if ((e.ctrlKey || e.metaKey) && e.detail < 2) open(); }}
           onDoubleClick={e => { if (!e.ctrlKey && !e.metaKey) open(); }}
           onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); open(); } }}>
           {preview && (
             <span className={styles.preview} aria-hidden="true">
-              {target.board ? <BoardImage snapshot={target.snapshot} /> :
+              {external ? <WebImage key={url} image={target.image} host={external.hostname} /> : target.board ? <BoardImage snapshot={target.snapshot} /> :
                 <ArticleImage editor={editor} content={target.content || ''} />}
             </span>
           )}

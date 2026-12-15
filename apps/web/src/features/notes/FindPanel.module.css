@@ -1,0 +1,29 @@
+.panel {
+  position: fixed;
+  top: calc(var(--app-shell-header-height, 56px) + 10px);
+  right: 12px;
+  z-index: 190;
+  width: min(410px, calc(100vw - 24px));
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.row + .row { margin-top: 6px; }
+.row > div { flex: 1; min-width: 0; }
+.count {
+  padding-inline: 4px;
+  color: var(--app-muted);
+  font-size: var(--mantine-font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.match, .current {
+  border-radius: 2px;
+  background-color: var(--mantine-color-yellow-3) !important;
+  color: var(--mantine-color-dark-9) !important;
+}
+.current {
+  background-color: var(--mantine-color-orange-4) !important;
+  outline: 1px solid var(--mantine-color-orange-7);
+}

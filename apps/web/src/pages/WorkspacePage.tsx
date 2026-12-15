@@ -246,6 +246,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
               </Center>
             ) : (
               <EditorPane
+                noteId={doc.activeId ?? ''}
                 key={doc.activeId + ':' + String(can('edit')) + ':' + String(can('board'))}
                 readOnly={readOnly}
                 ancestors={ancestors}

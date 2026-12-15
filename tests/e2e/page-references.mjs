@@ -31,7 +31,8 @@ try {
   const [a,b] = await Promise.all(['甲文档','乙文档'].map(title =>
     stores.notes.createNote({ ownerId: ids[0], title, content: '保留正文', createdAt: new Date() })));
   const page = await browser.newPage();
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(8000);
+  page.setDefaultNavigationTimeout(30000);
   await page.context().addCookies(server.jar.header().split('; ').map(pair => {
     const [name,value] = pair.split('=');
     return { name, value, url: origin };
@@ -100,6 +101,51 @@ try {
   await page.getByRole('button',{name:'插入引用'}).click();
   await links.getByText(origin+'/?space='+spaceId+'#'+board.id).waitFor();
   assert.ok((await body.locator('p').first().innerText()).startsWith('保留正文'));
+  const external = 'https://example.org/guide?q=1#intro';
+  const image = 'https://example.org/cover.png';
+  await page.route('**/api/link-preview', route => route.fulfill({json:{title:'网页示例',image}}));
+  await page.route(image, route => route.fulfill({path:'apps/web/src/features/auth/wechat.png'}));
+  await page.context().route(external.split('#')[0], route => route.fulfill({body:'ok'}));
+  async function paste(text) {
+    await body.focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.press('Enter');
+    await body.evaluate((el, value) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain',value);
+      el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+    },text);
+  }
+  await paste(origin+'/#'+b.id);
+  await links.last().getByText(b.title,{exact:true}).waitFor();
+  await paste(external);
+  await links.last().getByText('网页示例').waitFor();
+  const [web]=await Promise.all([page.waitForEvent('popup'),links.last().dblclick()]);
+  await web.waitForURL(external);
+  await web.close();
+  await page.getByLabel('更改引用展示方式').last().click();
+  await page.getByRole('menuitem',{name:'缩略图'}).click();
+  await links.last().locator('img').waitFor();
+  await body.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('/reference');
+  await page.getByRole('option',{name:'引用页面'}).click();
+  await page.getByPlaceholder('搜索标题或空间').evaluate((el, value) => {
+    el.focus();
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', value);
+    el.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}));
+  },external);
+  assert.equal(await page.getByLabel('链接地址').inputValue(),external);
+  await page.getByRole('dialog').getByText('URL',{exact:true}).click();
+  await page.getByRole('button',{name:'插入引用'}).click();
+  await links.last().getByText(external).waitFor();
+  await page.getByText('已保存',{exact:true}).waitFor();
+  await page.reload();
+  await links.last().getByText(external).waitFor();
+  await links.filter({hasText:'网页示例'}).locator('img').waitFor();
+  assert.equal(await links.count(),6);
   assert.deepEqual(errors,[]);
   await register();
   for(const target of [b,board]){

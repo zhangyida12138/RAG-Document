@@ -23,7 +23,9 @@ import { Spaces, type Space } from './Spaces.tsx';
 import { spaceId } from './api.ts';
 import { useEffect, useState } from 'react';
 import { Button, Group, Menu, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
-import { Spotlight, spotlight } from '@mantine/spotlight';
+import { openFind } from './findCommands.ts';
+import { GlobalSearch } from './GlobalSearch.tsx';
+import { spotlight } from '@mantine/spotlight';
 import '@mantine/spotlight/styles.css';
 import { requestJson, postJson } from '../../api/http.ts';
 import type { UseDocumentResult } from './useDocument.ts';
@@ -127,21 +129,22 @@ export function Actions({
   }, [endpoint, panel]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (
-        can('read') &&
-        !e.isComposing &&
-        !e.altKey &&
-        (e.metaKey || e.ctrlKey) &&
-        e.key.toLowerCase() === 'k' &&
-        !panel
-      ) {
-        e.preventDefault();
+      if (!can('read') || e.altKey || !(e.metaKey || e.ctrlKey)) return;
+      const key = e.code?.match(/^Key([FHK])$/)?.[1]?.toLowerCase() ?? e.key.toLowerCase();
+      if (!['k', 'f', 'h'].includes(key) || (e.shiftKey && key !== 'f')) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (panel) return;
+      if (key === 'k' || e.shiftKey || !doc.activeId || current?.board) {
         spotlight.open();
+      } else {
+        spotlight.close();
+        openFind(doc.activeId, { replace: key === 'h' });
       }
     }
-    window.addEventListener('keydown', key);
-    return () => window.removeEventListener('keydown', key);
-  }, [panel, can]);
+    window.addEventListener('keydown', key, { capture: true, passive: false });
+    return () => window.removeEventListener('keydown', key, true);
+  }, [panel, can, doc.activeId, current?.board]);
 
   return (
     <>
@@ -154,22 +157,16 @@ export function Actions({
       />
       {can('read') && (
         <ActionIcon
-          visibleFrom="xs"
           variant="subtle"
           color="gray"
-          title="查找文档 (⌘/Ctrl + K)"
-          aria-label="查找文档"
+          title="全局搜索 (Ctrl + K / Ctrl + Shift + F)"
+          aria-label="全局搜索"
           onClick={spotlight.open}
         >
           <Search size={17} />
         </ActionIcon>
       )}
-      <Spotlight
-        shortcut={null}
-        searchProps={{ placeholder: '按标题查找文档或画板' }}
-        nothingFound="未找到文档"
-        limit={15}
-        actions={[
+      <GlobalSearch doc={doc} defaults={[
           ...(canCreate
             ? [
                 { id: 'create', label: '新建文档', onClick: () => !readOnly && doc.createDocument() },
@@ -235,6 +232,8 @@ export function Actions({
             {!!doc.activeId && can('read') && (
               <>
                 <Menu.Label>当前文档</Menu.Label>
+                {!current?.board && <Menu.Item leftSection={<Search size={16} />}
+                  onClick={() => openFind(doc.activeId!, { replace: true })}>查找和替换</Menu.Item>}
                 {current && (current.canOrganize || current.mine) && !current.folder && (
                   <ArticleMenu item={current} refresh={doc.reloadList} />
                 )}
