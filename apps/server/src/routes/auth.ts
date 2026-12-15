@@ -231,10 +231,11 @@ export async function handleLogin(ctx: RequestContext): Promise<void> {
   if (!passwordOk) {
     throw errors.invalidCredentials();
   }
-  if (user.status !== 'active') {
-    throw errors.accountDisabled();
-  }
+  await finishLogin(ctx, user);
+}
 
+export async function finishLogin(ctx: RequestContext, user: UserRecord) {
+  if (user.status !== 'active') throw errors.accountDisabled();
   const { token } = await createSession(ctx, user);
   const body: AuthResponse = { user: toPublicUser(user) };
   sendJson(ctx.res, 200, body, { 'set-cookie': setSessionCookie(ctx, token) });

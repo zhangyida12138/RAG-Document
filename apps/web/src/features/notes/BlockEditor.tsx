@@ -1,7 +1,8 @@
 import { InkMenu } from './InkMenu.tsx';
+import { FontPicker } from './Fonts.tsx';
 import { DocumentOutline } from './DocumentOutline.tsx';
 import { HighlightCode } from './HighlightCode.ts';
-import { TextStyle, Color } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { resizeView } from './tableResize.ts';
 import { TableTools } from './TableTools.tsx';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -75,6 +76,7 @@ function Toolbar({ editor }: { editor: Editor }) {
   return (
     <>
       <Group gap={3} className={styles.tools} aria-label="文本格式" role="group">
+        <FontPicker editor={editor} />
         <InkMenu label="正文颜色" compact value={ink}
           onChange={color => editor.chain().focus().setColor(color).run()}
           onReset={() => editor.chain().focus().unsetColor().run()} />
@@ -183,7 +185,7 @@ export default function BlockEditor({ startBody, initial, onChange, doc, readOnl
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
         ...(doc ? [boardExtension(doc, boards), Collaboration.configure({ document: doc })] : []),
-        TextStyle, Color, HighlightCode, StarterKit.configure({ codeBlock:false, ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
+        TextStyle, Color, FontFamily, HighlightCode, StarterKit.configure({ codeBlock:false, ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
         TaskList,
         TaskItem.configure({ nested: true }),
       ],

@@ -1,5 +1,5 @@
 import { DOMParser as PMParser, DOMSerializer } from '@tiptap/pm/model';
-import { TextStyle, Color } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { pack, type Format } from './archives.ts';
 import { importContent } from './importFiles.ts';
 import { layoutExtensions } from './layout.ts';
@@ -14,7 +14,7 @@ import { NOTE_CONTENT_MAX_LENGTH, NOTE_IMAGE_MAX_LENGTH, validateCreateNote } fr
 const extensions = [
   ...layoutExtensions,
   inlineBoard,
-  StarterKit, TextStyle, Color,
+  StarterKit, TextStyle, Color, FontFamily,
   TaskItem.configure({ nested: true }),
   TaskList,
 ];

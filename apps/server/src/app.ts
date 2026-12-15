@@ -1,6 +1,7 @@
 import { unpackArchive } from './routes/unpack.ts';
 import { library } from './routes/library.ts';
 import { changePassword } from './routes/auth.ts';
+import { identity } from './routes/identity.ts';
 import { logFailure } from './http/log.ts';
 import { changeNode } from './routes/nodes.ts';
 import { admin } from './routes/admin.ts';
@@ -60,6 +61,8 @@ export type CreatedApp = {
 };
 
 const ROUTES: readonly Route[] = [
+  { method: 'GET', pathname: '/api/auth/identity', handler: identity },
+  { method: 'POST', pathname: '/api/auth/identity', handler: identity },
   { method: 'POST', pathname: '/api/import/unpack', handler: unpackArchive },
   { method: 'POST', pathname: '/api/auth/password', handler: changePassword },
   ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/library', handler: library })),

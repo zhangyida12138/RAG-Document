@@ -1,11 +1,21 @@
 import type { Editor } from '@tiptap/react';
 import { Menu } from '@mantine/core';
 import { useEffect, useRef, useState } from 'react';
-import { GripVertical } from 'lucide-react';
+import { GripVertical, Minus } from 'lucide-react';
 import { indent, unwrapLastColumn } from './layout.ts';
 import styles from './BlockEditor.module.css';
 
 type Side = 'before' | 'after' | 'left' | 'right';
+function gripCenter(item: HTMLElement, rect: DOMRect) {
+  if (item.matches('hr')) return rect.top + rect.height / 2;
+  const line = item.matches('ul,ol,blockquote') ? item.querySelector('p') ?? item : item;
+  const box = line === item ? rect : line.getBoundingClientRect();
+  const style = getComputedStyle(line);
+  const top = parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
+  const height = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
+  return box.top + Math.min(box.height / 2, top + height / 2);
+}
+
 function position(editor: Editor, id: string) {
   let result = -1;
   editor.state.doc.descendants((node, pos) => {
@@ -80,6 +90,15 @@ export function BlockHandle({ editor }: { editor: Editor }) {
   }
   const selectedPos = selected ? position(editor, selected) : -1;
   const inColumns = selectedPos >= 0 && editor.state.doc.resolve(selectedPos).parent.type.name === 'column';
+  function insertDivider() {
+    const pos = position(editor, selected);
+    if (pos < 0) return;
+    const { doc } = editor.state;
+    const after = pos + doc.nodeAt(pos)!.nodeSize;
+    const blocks = [{ type: 'horizontalRule' }];
+    if (!doc.resolve(after).nodeAfter) blocks.push({ type: 'paragraph' });
+    editor.chain().focus().insertContentAt(after, blocks).run();
+  }
   function step(delta: number) {
     const { state } = editor;
     const pos = position(editor, selected);
@@ -236,7 +255,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         base = host.getBoundingClientRect();
       active = item;
       grip.hidden = false;
-      grip.style.top = rect.top - base.top + 1 + 'px';
+      grip.style.top = gripCenter(item, rect) - base.top - grip.offsetHeight / 2 + 'px';
       grip.style.left = Math.max(2 - base.left, rect.left - base.left - 30) + 'px';
     }
     function down(e: PointerEvent) {
@@ -416,7 +435,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         }
       }}
       position="bottom-start"
-      width={148}
+      width={192}
       shadow="md"
     >
       <Menu.Target>
@@ -432,6 +451,8 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         </button>
       </Menu.Target>
       <Menu.Dropdown>
+        <Menu.Item leftSection={<Minus size={16} />} onClick={insertDivider}>在下方插入分割线</Menu.Item>
+        <Menu.Divider />
         <Menu.Item onClick={() => step(-1)}>上移</Menu.Item>
         <Menu.Item onClick={() => step(1)}>下移</Menu.Item>
         <Menu.Item onClick={() => adjust(editor, selected, 1)}>增加缩进</Menu.Item>

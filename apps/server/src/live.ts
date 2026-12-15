@@ -1,4 +1,4 @@
-import { TextStyle, Color } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
 import { TableKit } from '@tiptap/extension-table';
 import { audienceJoins, canRead, role } from './store/visibility.ts';
 import { logFailure } from './http/log.ts';
@@ -80,7 +80,7 @@ const schema = getSchema([
       alt: { default: '', validate: 'string' },
     }),
   }),
-  StarterKit, TextStyle, Color,
+  StarterKit, TextStyle, Color, FontFamily,
   TaskList,
   TaskItem.configure({ nested: true }),
 ]);

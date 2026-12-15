@@ -10,6 +10,7 @@ import type { FieldError } from '@ragdoc/contracts';
 import { login } from '../../api/auth.ts';
 import { ApiError } from '../../api/http.ts';
 import { resolveReturnTo } from '../../app/paths.ts';
+import { OtherLogin } from './OtherLogin.tsx';
 import { AlertIcon, ArrowRightIcon, BrandMarkIcon } from '../../components/icons.tsx';
 import { useSession } from './session.tsx';
 import classes from './LoginPage.module.css';
@@ -252,6 +253,7 @@ export function LoginPage() {
               </Button>
             </Stack>
           </form>
+          {!register && <OtherLogin returnTo={returnTo} />}
 
           <Button
             variant="subtle"

@@ -7,6 +7,7 @@
 本地协作版已可运行。使用 MySQL 8.4、Tiptap、Yjs、WebSocket 和 Canvas 2D。文档、画板和空间成员信息保存在 Docker 数据卷中。服务器部署、RAG 检索与飞书同步尚未交付。
 
 - [本地验收记录、性能与限制](docs/local-acceptance.md)
+- [微信、飞书和手机号登录配置](docs/identity-login.md)
 - [产品路线与验收清单](docs/collaborative-notes.md)
 - [Markdown 导入导出规则](docs/markdown.md)
 - [Canvas 协作与性能测试](docs/canvas-performance.md)

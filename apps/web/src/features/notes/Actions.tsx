@@ -1,5 +1,7 @@
 import { AccountPassword } from './AccountPassword.tsx';
-import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight } from 'lucide-react';
+import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight, Type } from 'lucide-react';
+import { FontSettings } from './Fonts.tsx';
+import { OtherLogin } from '../auth/OtherLogin.tsx';
 import { useCan } from './permissions.ts';
 import { ExportPanel } from './ExportPanel.tsx';
 import { ActionIcon, Tabs, useMantineColorScheme } from '@mantine/core';
@@ -30,6 +32,7 @@ type Data = {
   devices?: { id: string; agent: string; lastUsed: string; currentDevice: number }[];
 };
 type Panel =
+  '字体管理' | '绑定手机号' |
   '修改密码' | '管理空间成员' | '导入' | '导出' | '共享文档' | '会话与设备' | '移入回收站' | '链接已复制';
 export function Actions({
   doc,
@@ -201,8 +204,14 @@ export function Actions({
                 {label}
               </Menu.Item>
             ))}
+          <Menu.Item leftSection={<Type size={16} />} onClick={() => setPanel('字体管理')}>
+            字体管理
+          </Menu.Item>
           <Menu.Divider />
           <Menu.Label>账号与安全</Menu.Label>
+          <Menu.Item leftSection={<MonitorSmartphone size={16} />} onClick={() => setPanel('绑定手机号')}>
+            绑定手机号
+          </Menu.Item>
           <Menu.Item leftSection={<KeyRound size={16} />} onClick={() => setPanel('修改密码')}>
             修改密码
           </Menu.Item>
@@ -341,6 +350,8 @@ export function Actions({
         centered
       >
         <Stack>
+          {panel === '字体管理' && <FontSettings />}
+          {panel === '绑定手机号' && <OtherLogin bind />}
           {panel === '修改密码' && <AccountPassword />}
           {error && <Alert color="red">{error}</Alert>}
           {(manage || panel === '共享文档') && (

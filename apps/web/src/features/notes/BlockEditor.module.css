@@ -2,18 +2,20 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: min(92vw, 520px);
+  width: min(calc(100vw - 24px), 398px);
+  max-height: 55dvh;
+  overflow-y: auto;
   border: 1px solid var(--app-surface-border);
   box-shadow: 0 6px 24px #10182820;
   padding: 5px;
   background: var(--app-bg);
   border-radius: var(--app-radius-md);
 }
-.tools {
-  flex-wrap: nowrap;
+.formatBar .tools {
+  flex-wrap: wrap;
   min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+  justify-content: center;
+  row-gap: 5px;
 }
 .tools button {
   flex-shrink: 0;
@@ -40,6 +42,17 @@
 }
 .body p {
   margin: 0.35em 0;
+}
+.body hr, .dropPreview hr {
+  height: 29px;
+  margin: 0.35em 0;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--mantine-color-default-border), var(--mantine-color-default-border))
+    center / 100% 1px no-repeat;
+}
+.body hr:hover {
+  background-image: linear-gradient(var(--app-muted), var(--app-muted));
 }
 .body :global(.tiptap) > p:only-child:has(> br:only-child)::before {
   content: '输入 /';
@@ -147,6 +160,10 @@
   background: transparent;
   padding: 0;
   border-radius: 6px;
+}
+.grip:not([hidden]) {
+  display: grid;
+  place-items: center;
 }
 .grip:hover,
 .grip:focus {
@@ -317,6 +334,8 @@
   cursor: pointer;
 }
 .body pre > code {
+  font: 400 13px/1.65 "JetBrains Mono", "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  tab-size: 4;
   display: block;
   background: transparent;
   color: var(--app-fg);
