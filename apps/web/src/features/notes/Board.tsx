@@ -1,3 +1,4 @@
+import { message } from '../../components/message.tsx';
 import { useComputedColorScheme } from '@mantine/core';
 import { InkMenu } from './InkMenu.tsx';
 import { SequenceEditor } from './SequenceEditor.tsx';
@@ -165,8 +166,7 @@ export default function Board({
     [color, setColor] = useState('#1664d9'),
     [zoom, setZoom] = useState(100);
   const [selected, setSelected] = useState<Shape>(),
-    [editing, setEditing] = useState<Shape>(),
-    [message, setMessage] = useState('');
+    [editing, setEditing] = useState<Shape>();
   const commitNode = useRef<((item: Shape) => void) | null>(null);
   const pending = useRef<Shape | null>(null);
   const control = useRef<Control | null>(null);
@@ -178,7 +178,6 @@ export default function Board({
   function choose(t: Tool) {
     control.current?.reset();
     setTool(t);
-    setMessage('');
     canvas.current?.focus({ preventScroll: true });
   }
   useEffect(() => {
@@ -536,7 +535,6 @@ export default function Board({
       });
       setTool('选择');
       select(focus ? items[0]?.id : '');
-      setMessage('');
       el.focus({ preventScroll: true });
     }
     function child(sibling = false) {
@@ -607,7 +605,7 @@ export default function Board({
         });
       } catch (e) {
         if (!disposed)
-          setMessage(e instanceof DOMException ? '图片无法读取，请更换文件' : (e as Error).message);
+          message.error(e instanceof DOMException ? '图片无法读取，请更换文件' : (e as Error).message);
       }
     }
     control.current = {
@@ -1201,9 +1199,9 @@ export default function Board({
             </Icon>
           </div>
         )}
-        {(message || tool === '连接') && (
+        {tool === '连接' && (
           <button className={styles.hint} onClick={() => choose('选择')}>
-            {message || (selected ? '选择终点 · 点击此处取消' : '拖动连线或依次点击两个节点 · 点击此处取消')}
+            {(selected ? '选择终点 · 点击此处取消' : '拖动连线或依次点击两个节点 · 点击此处取消')}
           </button>
         )}
         <div className={styles.zoom}>

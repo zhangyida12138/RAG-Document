@@ -81,12 +81,23 @@ try {
   await body(a).click();
   await a.keyboard.type('/');
   await a.getByRole('listbox', { name: '块命令' }).waitFor();
+  const commands = a.getByRole('listbox', { name: '块命令' });
+  await commands.getByRole('option', { name: /正文/ }).waitFor();
+  const available = await commands.getByRole('option').count();
+  await a.keyboard.type('+');
+  await commands.getByRole('option', { name: /删除线/ }).waitFor();
+  assert.equal(await commands.getByRole('option').count(), available);
+  await a.keyboard.insertText('标题');
+  await commands.getByRole('option', { name: /正文/ }).waitFor({ state: 'detached' });
+  assert.equal(await commands.getByRole('option').count(), 3);
+  for (const char of '+标题') await a.keyboard.press('Backspace');
   if (preview) await a.screenshot({ path: preview + '/slash.png' });
-  for (const [query, label] of [
-    ['+#', '一级标题'],
-    ['#', '一级标题'],
-    ['##', '二级标题'],
+  for (const [query, label, count = 1] of [
+    ['+#', '一级标题', 3],
+    ['#', '一级标题', 3],
+    ['##', '二级标题', 2],
     ['###', '三级标题'],
+    ['-', '无序列表', 2],
     ['>', '引用'],
     ['---', '分隔线'],
     ['[]', '待办事项'],
@@ -95,7 +106,8 @@ try {
   ]) {
     await a.keyboard.type(query);
     await a.getByRole('option', { name: new RegExp(label) }).waitFor();
-    assert.equal(await a.getByRole('option').count(), 1);
+    assert.equal(await commands.getByRole('option').count(), count);
+    assert.match(await commands.getByRole('option').first().innerText(), new RegExp(label));
     for (const char of query) await a.keyboard.press('Backspace');
   }
   await a.keyboard.type('h2');
@@ -111,6 +123,10 @@ try {
   const read = (p, id) => p.evaluate(async (id) => (await fetch('/api/notes/' + id)).status, id);
   assert.equal(await read(b, id), 404);
   await button(a, '发布').click();
+  await button(a, '取消').click();
+  assert.equal(await read(b, id), 404);
+  await button(a, '发布').click();
+  await button(a, '确认发布').click();
   await button(a, '已发布').waitFor();
   const same = await a.context().newPage();
   await same.goto(a.url());
@@ -330,6 +346,7 @@ try {
   await button(a, '矩形').click();
   const boardId = new URL(a.url()).hash.slice(1);
   await button(a, '发布').click();
+  await button(a, '确认发布').click();
   await button(a, '已发布').waitFor();
   assert.equal(await member(a, boardId, 'editor'), 200);
   await b.reload();
@@ -491,6 +508,7 @@ try {
   const draftId = new URL(b.url()).hash.slice(1);
   assert.equal(await read(a, draftId), 404);
   await button(b, '发布').click();
+  await button(b, '确认发布').click();
   await button(b, '已发布').waitFor();
   await body(b).click();
   await a.goto(team);

@@ -95,7 +95,8 @@ export type RequestOptions = {
   headers?: Record<string, string>;
 };
 
-export async function requestJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+type Decoder<T> = (response: Response) => Promise<T>;
+export async function requestJson<T>(path: string, options: RequestOptions = {}, decode?: Decoder<T>): Promise<T> {
   const { method = 'GET', body, headers } = options;
   const init: RequestInit = {
     method,
@@ -124,6 +125,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {})
     });
   }
 
+  if (response.ok && decode) return decode(response);
   const text = await response.text();
   const payload: unknown = text.length > 0 ? parseJson(text) : null;
 
@@ -151,32 +153,33 @@ async function mutateWithCsrf<T>(
   path: string,
   body: unknown,
   forceRefresh: boolean,
+  decode?: Decoder<T>,
 ): Promise<T> {
   const token = await resolveCsrfToken(forceRefresh);
   return requestJson<T>(path, {
     method,
     body,
     headers: { [CSRF_HEADER_NAME]: token },
-  });
+  }, decode);
 }
 
 /**
  * 状态变更请求统一入口：令牌可能因过期或换设备失效，命中 CSRF_INVALID 时
  * 重新申领令牌并重试一次（只重试一次，避免签名错误变成死循环）。
  */
-async function mutateJson<T>(method: MutatingMethod, path: string, body: unknown): Promise<T> {
+async function mutateJson<T>(method: MutatingMethod, path: string, body: unknown, decode?: Decoder<T>): Promise<T> {
   try {
-    return await mutateWithCsrf<T>(method, path, body, false);
+    return await mutateWithCsrf<T>(method, path, body, false, decode);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'CSRF_INVALID') {
-      return await mutateWithCsrf<T>(method, path, body, true);
+      return await mutateWithCsrf<T>(method, path, body, true, decode);
     }
     throw error;
   }
 }
 
-export async function postJson<T>(path: string, body: unknown): Promise<T> {
-  return mutateJson<T>('POST', path, body);
+export async function postJson<T>(path: string, body: unknown, decode?: Decoder<T>): Promise<T> {
+  return mutateJson<T>('POST', path, body, decode);
 }
 
 /** PATCH 同样走双提交 CSRF，文档保存复用这条路径，不另起一套请求逻辑。 */

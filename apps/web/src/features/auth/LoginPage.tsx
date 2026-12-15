@@ -1,8 +1,9 @@
+import { message } from '../../components/message.tsx';
 import { postJson } from '../../api/http.ts';
 import type { AuthResponse } from '@ragdoc/contracts';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Alert, Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
+import { Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { validateLogin } from '@ragdoc/contracts';
 import type { FieldError } from '@ragdoc/contracts';
@@ -11,7 +12,7 @@ import { login } from '../../api/auth.ts';
 import { ApiError } from '../../api/http.ts';
 import { resolveReturnTo } from '../../app/paths.ts';
 import { OtherLogin } from './OtherLogin.tsx';
-import { AlertIcon, ArrowRightIcon } from '../../components/icons.tsx';
+import { ArrowRightIcon } from '../../components/icons.tsx';
 import { useSession } from './session.tsx';
 import classes from './LoginPage.module.css';
 
@@ -92,12 +93,10 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
-  const [formError, setFormError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const formRef = useRef<HTMLFormElement>(null);
   const emailRef = useRef<HTMLInputElement>(null);
-  const alertRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => { document.title = register ? "注册" : "登录"; }, [register]);
 
@@ -132,13 +131,12 @@ export function LoginPage() {
     if (!validation.ok) {
       const fields = toFieldErrors(validation.errors);
       setFieldErrors(fields);
-      setFormError(null);
+      message.error(fields.email || fields.password || '请检查登录信息');
       focusFirstInvalid(fields);
       return;
     }
 
     setFieldErrors({});
-    setFormError(null);
     setPending(true);
 
     try {
@@ -150,12 +148,9 @@ export function LoginPage() {
     } catch (error) {
       const failure = describeFailure(error);
       setFieldErrors(failure.fields);
-      setFormError(failure.message);
+      message.error(failure.message);
       setPending(false);
-      // 错误区域可聚焦，提交失败后键盘/读屏用户直接落在提示上
-      window.requestAnimationFrame(() => {
-        alertRef.current?.focus();
-      });
+      focusFirstInvalid(failure.fields);
     }
   }
 
@@ -175,21 +170,6 @@ export function LoginPage() {
             </Title>
           </div>
           <OtherLogin returnTo={returnTo} register={register} pending={pending}>
-          {formError === null ? null : (
-            <Alert
-              ref={alertRef}
-              tabIndex={-1}
-              variant="light"
-              color="red"
-              title={register ? '注册未成功' : '登录未成功'}
-              icon={<AlertIcon />}
-              className={classes.alert}
-              role="alert"
-              aria-live="assertive"
-            >
-              {formError}
-            </Alert>
-          )}
 
           <form ref={formRef} noValidate onSubmit={handleSubmit} aria-busy={pending}>
             <Stack gap="md">
@@ -207,7 +187,7 @@ export function LoginPage() {
                 disabled={pending}
                 value={email}
                 aria-invalid={fieldErrors.email !== undefined}
-                error={fieldErrors.email ?? null}
+                error={!!fieldErrors.email}
                 onChange={(event) => {
                   setEmail(event.currentTarget.value);
                   if (fieldErrors.email !== undefined) {
@@ -227,7 +207,7 @@ export function LoginPage() {
                 disabled={pending}
                 value={password}
                 aria-invalid={fieldErrors.password !== undefined}
-                error={fieldErrors.password ?? null}
+                error={!!fieldErrors.password}
                 onChange={(event) => {
                   setPassword(event.currentTarget.value);
                   if (fieldErrors.password !== undefined) {
@@ -256,7 +236,6 @@ export function LoginPage() {
             onClick={() => {
               setRegister(!register);
               setFieldErrors({});
-              setFormError(null);
             }}
           >
             {register ? '已有账号？返回登录' : '没有账号？创建账号'}

@@ -1,4 +1,6 @@
+import { message } from '../components/message.tsx';
 import { useState, useEffect } from 'react';
+import { PublishConfirm } from '../features/notes/PublishConfirm.tsx';
 import {
   Container,
   Title,
@@ -13,7 +15,6 @@ import {
   ActionIcon,
   Modal,
   Badge,
-  Alert,
   Loader,
 } from '@mantine/core';
 import { ArrowLeft, Ellipsis, Folder, FileText, PenTool, Search } from 'lucide-react';
@@ -38,8 +39,9 @@ export default function LibraryPage() {
   const [data, setData] = useState<Data>();
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState('全部');
-  const [error, setError] = useState('');
+  const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
+  const [publishing, setPublishing] = useState<Item>();
   const [dialog, setDialog] = useState<{ item: Item; op: 'rename' | 'archive' }>();
   const [name, setName] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -50,13 +52,13 @@ export default function LibraryPage() {
         .then((r) => {
           if (alive) {
             setData(r);
-            setError('');
+            setError(false);
           }
         })
         .catch((e) => {
           if (alive) {
-            setData(undefined);
-            setError(e.message);
+            message.error(e.message);
+            setError(true);
           }
         });
     void load();
@@ -84,12 +86,13 @@ export default function LibraryPage() {
           name,
         });
       setDialog(undefined);
+      setPublishing(undefined);
       setRefresh((v) => v + 1);
       const channel = new BroadcastChannel('ragdoc.library');
       channel.postMessage(item.id);
       channel.close();
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setPending(false);
     }
@@ -150,8 +153,7 @@ export default function LibraryPage() {
             leftSection={<Search size={16} />}
           />
         </Group>
-        {error && !dialog && <Alert color="red">{error}</Alert>}
-        {!data && !error && <Loader />}
+        {!data && (error ? <Button onClick={() => setRefresh(v => v + 1)}>重新加载</Button> : <Loader />)}
         {data && !filtered.length && (
           <Text c="dimmed" ta="center" my="xl">
             没有匹配的内容
@@ -222,7 +224,7 @@ export default function LibraryPage() {
                         )}
                         {n.mine && can('publish') && (
                           <>
-                            <Menu.Item onClick={() => change(n, 'publish')}>
+                            <Menu.Item onClick={() => n.published ? change(n, 'publish') : setPublishing(n)}>
                               {n.published ? '撤回为草稿' : '发布'}
                             </Menu.Item>
                             <Menu.Item onClick={() => change(n, 'visibility')}>
@@ -246,12 +248,16 @@ export default function LibraryPage() {
         <Text c="dimmed" size="xs">
           发布后按已有授权开放。发布目录不会发布其中的草稿。设为仅自己可见时，下级内容也会收起，作者仍可查看自己的内容。
         </Text>
+        {publishing && (
+          <PublishConfirm name={publishing.name} visible={publishing.visible} folder={publishing.folder}
+            busy={pending} cancel={() => setPublishing(undefined)} confirm={() => change(publishing, 'publish')} />
+        )}
         <Modal
           opened={!!dialog}
           centered
           onClose={() => {
             setDialog(undefined);
-            setError('');
+            setError(false);
           }}
           title={dialog?.op === 'archive' ? '移入回收站' : '重命名'}
         >
@@ -274,7 +280,6 @@ export default function LibraryPage() {
                     onChange={(e) => setName(e.currentTarget.value)}
                   />
                 )}
-                {error && <Alert color="red">{error}</Alert>}
                 <Button
                   type="submit"
                   color={dialog.op === 'archive' ? 'red' : 'blue'}

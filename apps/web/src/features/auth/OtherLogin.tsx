@@ -1,3 +1,4 @@
+import { ErrorMessage, message } from '../../components/message.tsx';
 import type { ReactNode } from 'react';
 import classes from './LoginPage.module.css';
 import { useEffect, useRef, useState } from 'react';
@@ -30,18 +31,16 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [wait, setWait] = useState(0);
-  const [error, setError] = useState('');
   const [bound, setBound] = useState(false);
   const started = useRef(false);
   const target = useRef(returnTo);
 
   async function run(task: () => Promise<void>) {
     setBusy(true);
-    setError('');
     try {
       await task();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '登录失败，请重试');
+      message.error(err instanceof Error ? err.message : '登录失败，请重试');
     } finally {
       setBusy(false);
     }
@@ -74,9 +73,9 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
 
   const unavailable = '管理员尚未配置短信验证服务。';
   function enabled(method: keyof Options) {
-    if (!options) setError(failed ? '无法获取登录方式，请刷新后重试。' : '正在加载登录方式，请稍后重试。');
-    else if (!options.phone) setError(unavailable);
-    else if (!options[method]) setError(method === 'wechat' ? '管理员尚未配置微信登录。' : '管理员尚未配置飞书登录。');
+    if (!options) message.error(failed ? '无法获取登录方式，请刷新后重试。' : '正在加载登录方式，请稍后重试。');
+    else if (!options.phone) message.error(unavailable);
+    else if (!options[method]) message.error(method === 'wechat' ? '管理员尚未配置微信登录。' : '管理员尚未配置飞书登录。');
     else return true;
     return false;
   }
@@ -90,7 +89,6 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
   }
   if (bound) return <Alert color="teal">手机号已绑定，可使用短信验证码登录此账号。</Alert>;
   if (register) return <Stack gap="sm">{children}</Stack>;
-  const message = error && <Alert color="orange" role="alert" withCloseButton onClose={() => setError('')}>{error}</Alert>;
   const phoneForm = (
     <Stack gap="sm">
           <Text size="sm">{bind ? '验证后将手机号绑定到当前账号。' :
@@ -112,12 +110,17 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
           })}>{bind ? '确认绑定' : '验证并登录'}</Button>
     </Stack>
   );
-  if (bind) return <>{message}{options?.phone ? phoneForm : <Text>{options ? unavailable : failed ? '加载失败' : '加载中…'}</Text>}</>;
+  if (bind && !options?.phone) return (
+    <>
+      <ErrorMessage text={options ? unavailable : failed ? '加载失败，请稍后重试' : null} />
+      <Text size="sm">{options || failed ? '请联系管理员开通短信验证后再绑定。' : '加载中…'}</Text>
+    </>
+  );
+  if (bind) return phoneForm;
   return (
     <Stack gap="md">
       <Tabs value={phoneMode ? 'phone' : 'email'} onChange={mode => {
         if (mode === 'phone' && !enabled('phone')) return;
-        setError('');
         if (mode === 'email') { setTicket(''); setCode(''); }
         setPhoneMode(mode === 'phone');
       }}>
@@ -140,7 +143,6 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
           );
         })}
       </Group>
-      {message}
     </Stack>
   );
 }

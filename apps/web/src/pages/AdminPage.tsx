@@ -1,7 +1,7 @@
+import { message } from '../components/message.tsx';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
-  Alert,
   Badge,
   Button,
   Center,
@@ -33,14 +33,15 @@ export default function AdminPage() {
   const [version, reload] = useState(0);
   const [data, setData] = useState<Results>();
   const [target, setTarget] = useState<ManagedUser>();
-  const [error, setError] = useState('');
+  const [error, setError] = useState(false);
   const [denied, setDenied] = useState(false);
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
   function failure(e: unknown) {
     if (e instanceof ApiError && [401, 403, 404].includes(e.status)) setDenied(true);
-    else setError(e instanceof ApiError ? e.message : '操作失败，请重试');
+    else setError(true);
+    message.error(e instanceof ApiError ? e.message : '操作失败，请重试');
   }
   useEffect(() => {
     let alive = true;
@@ -51,7 +52,7 @@ export default function AdminPage() {
           if (alive) {
             setData(v);
             setLoaded(true);
-            setError('');
+            setError(false);
           }
         })
         .catch((e) => {
@@ -130,7 +131,6 @@ export default function AdminPage() {
             setPage(0);
           }}
         />
-        {error && !target && <Alert color="red">{error}</Alert>}
         <Paper withBorder radius="lg" px="lg" style={{ overflowWrap: 'anywhere' }}>
           {busy ? (
             <Center py="xl">
@@ -166,7 +166,7 @@ export default function AdminPage() {
                           size="xs"
                           leftSection={<ShieldCheck size={14} />}
                           onClick={() => {
-                            setError('');
+                            setError(false);
                             setTarget(u);
                           }}
                         >
@@ -293,7 +293,6 @@ export default function AdminPage() {
             <Text size="xs" c="dimmed">
               勾选允许使用的功能。文档和空间的原有访问限制仍然有效。
             </Text>
-            {error && <Alert color="red">{error}</Alert>}
             <Group justify="space-between">
               <Button
                 variant="subtle"

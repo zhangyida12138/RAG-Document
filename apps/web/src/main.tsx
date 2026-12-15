@@ -7,6 +7,7 @@ import { MantineProvider } from '@mantine/core';
 import { BrowserRouter } from 'react-router-dom';
 
 import { AppRouter } from './app/router.tsx';
+import { MessageHost } from './components/message.tsx';
 import { SessionProvider } from './features/auth/session.tsx';
 import { theme } from './theme.ts';
 
@@ -18,6 +19,7 @@ if (container === null) {
 createRoot(container).render(
   <StrictMode>
     <MantineProvider theme={theme} defaultColorScheme="auto">
+      <MessageHost />
       <BrowserRouter>
         <SessionProvider>
           <AppRouter />

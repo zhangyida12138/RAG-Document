@@ -1,3 +1,4 @@
+import { message } from '../components/message.tsx';
 import { useEffect, useState } from 'react';
 import {
   Container,
@@ -11,7 +12,6 @@ import {
   Text,
   Loader,
   Modal,
-  Alert,
   Pagination,
   ThemeIcon,
   Divider,
@@ -36,7 +36,7 @@ export default function TrashPage() {
   const [selected, select] = useState<string[]>([]),
     [confirm, ask] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false),
-    [error, fail] = useState(''),
+    [error, fail] = useState(false),
     [notice, notify] = useState('');
   const [retry, reload] = useState(0);
   useEffect(() => {
@@ -47,7 +47,10 @@ export default function TrashPage() {
         if (alive) setData(r);
       })
       .catch((e) => {
-        if (alive) fail(e.message);
+        if (alive) {
+          message.error(e.message);
+          fail(true);
+        }
       });
     return () => {
       alive = false;
@@ -63,7 +66,7 @@ export default function TrashPage() {
   async function apply(items: Item[], operation: 'restore' | 'purge') {
     if (busy || !items.length) return;
     setBusy(true);
-    fail('');
+    fail(false);
     notify('');
     try {
       const result = await postJson<Data>('/api/trash', { operation, ids: items.map((n) => n.id) });
@@ -74,7 +77,7 @@ export default function TrashPage() {
       channel.postMessage('trash');
       channel.close();
     } catch (e) {
-      fail((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
       ask([]);
@@ -117,13 +120,11 @@ export default function TrashPage() {
           }}
         />
         {error && (
-          <Alert color="red">
-            {error}{' '}
             <Button
               size="compact-xs"
               variant="subtle"
               onClick={() => {
-                fail('');
+                fail(false);
                 select([]);
                 setData(undefined);
                 reload((v) => v + 1);
@@ -131,7 +132,6 @@ export default function TrashPage() {
             >
               刷新列表
             </Button>
-          </Alert>
         )}
         {notice && (
           <Text role="status" size="sm" c="teal">

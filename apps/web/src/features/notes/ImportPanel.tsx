@@ -1,3 +1,4 @@
+import { message } from '../../components/message.tsx';
 import { useEffect, useState } from 'react';
 import { Alert, Button, FileButton, Progress, Stack, Text, TextInput } from '@mantine/core';
 import { postJson } from '../../api/http.ts';
@@ -8,17 +9,26 @@ import type { parseFile } from './markdown.ts';
 type Parsed = Awaited<ReturnType<typeof parseFile>>;
 type Row = { images?: Map<string, File>; name: string; file?: File; error?: string };
 type Entry = { name: string; data?: string; error?: string };
-async function unpack(file: File): Promise<Row[]> {
+function reportFailures(rows: Row[]) {
+  const failed = rows.filter(row => row.error);
+  const first = failed[0];
+  if (first) message.error((failed.length > 1 ? failed.length + ' 个文件未导入。' : '') + first.name + ' · ' + first.error);
+}
+async function unpack(file: File, admin: boolean): Promise<Row[]> {
   const kind = file.name.toLowerCase().endsWith('.zip')
     ? 'zip'
     : file.name.toLowerCase().endsWith('.tar')
       ? 'tar'
       : 'tar.gz';
-  if (file.size > 20 * 1024 * 1024) throw Error('压缩包不能超过 20 MiB');
-  const { files } = await postJson<{ files: Entry[] }>('/api/import/unpack?format=' + kind, file);
+  const streaming = admin && kind === 'zip';
+  if (!streaming && file.size > 20 * 1024 * 1024) throw Error('压缩包不能超过 20 MiB');
   const images = new Map<string, File>();
-  const rows: Row[] = files.map(({ name, data, error }) => {
-    if (!data) return { name, error: error || '文件为空' };
+  const rows: Row[] = [];
+  function add({ name, data, error }: Entry) {
+    if (!data) {
+      rows.push({ name, error: error || '文件为空' });
+      return;
+    }
     const binary = atob(data);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < bytes.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -26,16 +36,43 @@ async function unpack(file: File): Promise<Row[]> {
     const type = ext ? 'image/' + (ext === 'jpg' ? 'jpeg' : ext) : '';
     const file = new File([bytes], name.split('/').pop()!, { type });
     if (ext) images.set(name.split('/').filter(p => p && p !== '.').join('/'), file);
-    return { name, file, images };
+    else rows.push({ name, file, images });
+  }
+  return postJson('/api/import/unpack?format=' + kind + (streaming ? '&stream=1' : ''), file, async response => {
+    if (!response.headers.get('content-type')?.includes('application/x-ndjson')) {
+      const payload = await response.json() as { files: Entry[] };
+      payload.files.forEach(add);
+      return rows;
+    }
+    const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = '';
+    try {
+      while (true) {
+        const chunk = await reader.read();
+        if (chunk.done) throw Error('解包连接中断，请重试');
+        const lines = chunk.value.split('\n');
+        lines[0] = pending + lines[0];
+        pending = lines.pop()!;
+        for (const line of lines) {
+          const entry = JSON.parse(line);
+          if (entry.failure) throw Error(entry.failure);
+          if (entry.done) return rows;
+          add(entry);
+        }
+      }
+    } finally {
+      await reader.cancel();
+    }
   });
-  return rows.filter(row => !row.file?.type.startsWith('image/'));
 }
 export function ImportPanel({
+  admin,
   doc,
   close,
   busy,
   setBusy,
 }: {
+  admin: boolean;
   doc: UseDocumentResult;
   close: () => void;
   busy: boolean;
@@ -43,7 +80,6 @@ export function ImportPanel({
 }) {
   const [single, setSingle] = useState<Parsed>();
   const [rows, setRows] = useState<Row[]>([]);
-  const [error, setError] = useState('');
   const [processed, setProcessed] = useState(0);
   const [done, setDone] = useState(false);
   useEffect(() => {
@@ -60,7 +96,6 @@ export function ImportPanel({
   async function choose(files: File[]) {
     if (!files.length) return;
     setBusy(true);
-    setError('');
     setRows([]);
     setProcessed(0);
     setDone(false);
@@ -71,9 +106,10 @@ export function ImportPanel({
       if (archive && files.length !== 1) throw Error('请每次单独选择一个压缩包');
       const first = files[0]!;
       if (archive) {
-        const entries = await unpack(first);
+        const entries = await unpack(first, admin);
         if (!entries.length) throw Error('压缩包中没有可导入的文档');
         setRows(entries);
+        reportFailures(entries);
         setDone(entries.every((row) => !!row.error));
         return;
       }
@@ -85,14 +121,13 @@ export function ImportPanel({
       if (doc.notes.some((n) => (n.name ?? n.title) === parsed.title)) parsed.title += ' (副本)';
       setSingle(parsed);
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
   async function run() {
     setBusy(true);
-    setError('');
     const result: Row[] = [];
     const names = new Set(doc.notes.map((n) => n.name ?? n.title));
     try {
@@ -117,9 +152,10 @@ export function ImportPanel({
       }
 
       setDone(true);
+      reportFailures(result);
       doc.reloadList();
     } catch {
-      setError('导入未完成，请刷新列表后检查');
+      message.error('导入未完成，请刷新列表后检查');
     } finally {
       setBusy(false);
     }
@@ -129,7 +165,7 @@ export function ImportPanel({
       <Text size="sm">可多选 Word、Markdown、TXT、HTML、CSV、TSV，或选择一个 ZIP、TAR、TAR.GZ 压缩包。</Text>
       <Text size="sm">Markdown 可用相对路径引用包内 PNG、JPEG、WebP 图片（每张最多 12 MiB），例如 ![示例](image/a.png)。图片压缩后计入正文大小。</Text>
       <Text size="xs" c="dimmed">
-        压缩包最大 20 MiB，解包上限 32 MiB，最多 200 个文件。Word 最大 10 MiB，其他文档最大 1 MiB。文本请使用
+        {admin ? '管理员 ZIP 不限上传和解包总大小。其他压缩包' : '压缩包'}最大 20 MiB，解包上限 32 MiB。每包最多 200 个文件。Word 最大 10 MiB，其他文档最大 1 MiB。文本请使用
         UTF-8。
       </Text>
       <FileButton
@@ -143,7 +179,6 @@ export function ImportPanel({
           </Button>
         )}
       </FileButton>
-      {error && <Alert color="red">{error}</Alert>}
       {single && (
         <>
           <TextInput
@@ -171,10 +206,9 @@ export function ImportPanel({
             disabled={doc.creating || !single.title.trim() || single.title.length > 200}
             onClick={async () => {
               setBusy(true);
-              setError('');
               try {
                 if (await doc.createWith(single.title.trim(), single.content, undefined, true)) close();
-                else setError('未能确认导入成功，已保留预览。请检查保存状态和文档列表后再试。');
+                else message.error('未能确认导入成功，已保留预览。请检查保存状态和文档列表后再试。');
               } finally {
                 setBusy(false);
               }
@@ -201,16 +235,17 @@ export function ImportPanel({
           )}
           <Stack gap={6} style={{ maxHeight: '30dvh', overflowY: 'auto' }}>
             {(done ? failures : rows).map((r, i) => (
-              <Text key={i} size="sm" c={r.error ? 'red' : undefined} style={{ overflowWrap: 'anywhere' }}>
-                {r.name}
+              <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 6, minHeight: 26 }}>
+                <Text size="sm" truncate title={r.name} style={{ minWidth: 0 }}>{r.name}</Text>
                 {r.error
-                  ? ' · ' + r.error
+                  ? <Button size="compact-xs" variant="subtle" color="red" style={{ flexShrink: 0 }}
+                      onClick={() => message.error(r.name + ' · ' + r.error)}>查看原因</Button>
                   : i < processed
                     ? ' · 已导入'
                     : busy && i === processed
                       ? ' · 正在导入'
                       : ''}
-              </Text>
+              </div>
             ))}
           </Stack>
           {done ? (

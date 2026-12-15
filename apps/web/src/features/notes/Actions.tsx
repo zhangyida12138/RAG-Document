@@ -1,3 +1,4 @@
+import { message } from '../../components/message.tsx';
 import { AccountPassword } from './AccountPassword.tsx';
 import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight, Type } from 'lucide-react';
 import { FontSettings } from './Fonts.tsx';
@@ -20,7 +21,7 @@ import { settleChanges } from './live.ts';
 import { Spaces, type Space } from './Spaces.tsx';
 import { spaceId } from './api.ts';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Group, Menu, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Menu, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { Spotlight, spotlight } from '@mantine/spotlight';
 import '@mantine/spotlight/styles.css';
 import { requestJson, postJson } from '../../api/http.ts';
@@ -49,7 +50,6 @@ export function Actions({
 
   const [panel, setPanel] = useState<Panel | null>(null);
   const [data, setData] = useState<Data>({});
-  const [error, setError] = useState('');
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('reader');
   const [busy, setBusy] = useState(false);
@@ -82,7 +82,6 @@ export function Actions({
     setCode('');
     setPanel(null);
     setData({});
-    setError('');
 
     setEmail('');
   }
@@ -102,11 +101,10 @@ export function Actions({
       setCode('');
       setData(result);
       setEmail('');
-      setError('');
       if (panel === '移入回收站' || (panel === '会话与设备' && !result.devices?.some((d) => d.currentDevice)))
         location.reload();
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -119,7 +117,7 @@ export function Actions({
           if (!ignore) setData(value);
         })
         .catch((e) => {
-          if (!ignore) setError(e.message);
+          if (!ignore) message.error(e.message);
         });
     }
     return () => {
@@ -245,8 +243,7 @@ export function Actions({
                         .writeText(location.href)
                         .then(() => setPanel('链接已复制'))
                         .catch(() => {
-                          setPanel('链接已复制');
-                          setError('复制失败，请直接复制浏览器地址。');
+                          message.error('复制失败，请直接复制浏览器地址。');
                         })
                     }
                   >
@@ -353,7 +350,6 @@ export function Actions({
           {panel === '字体管理' && <FontSettings />}
           {panel === '绑定手机号' && <OtherLogin bind />}
           {panel === '修改密码' && <AccountPassword />}
-          {error && <Alert color="red">{error}</Alert>}
           {(manage || panel === '共享文档') && (
             <>
               {manage ? (
@@ -463,7 +459,6 @@ export function Actions({
             <Tabs
               value={panel === '导出' ? 'export' : 'import'}
               onChange={(v) => {
-                setError('');
                 setPanel(v === 'export' ? '导出' : '导入');
               }}
             >
@@ -486,7 +481,7 @@ export function Actions({
               )}
               {canImport && (
                 <Tabs.Panel value="import">
-                  <ImportPanel doc={doc} close={close} busy={busy} setBusy={setBusy} />
+                  <ImportPanel admin={admin} doc={doc} close={close} busy={busy} setBusy={setBusy} />
                 </Tabs.Panel>
               )}
             </Tabs>

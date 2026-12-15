@@ -1,13 +1,14 @@
+import { ErrorMessage } from '../../components/message.tsx';
 import { Readers } from './Readers.tsx';
 import { useCan } from './permissions.ts';
 import { spaceId } from './api.ts';
 import { useLive, settleChanges } from './live.ts';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 
-import { Alert, Button, Group, Portal, Skeleton, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, Portal, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { NOTE_DEFAULT_TITLE, NOTE_TITLE_MAX_LENGTH } from '@ragdoc/contracts';
 
-import { AlertIcon, PlusIcon } from '../../components/icons.tsx';
+import { PlusIcon } from '../../components/icons.tsx';
 import { formatUpdatedAt } from './format.ts';
 import { SaveStatusIndicator } from './SaveStatusIndicator.tsx';
 import type { ActiveStatus, DocumentDraft, SaveStatus } from './useDocument.ts';
@@ -96,15 +97,8 @@ export function EditorPane({
     return (
       <section className={classes.editor} aria-label="文档加载失败">
         <div className={classes.editorInner}>
-          <Alert
-            variant="light"
-            color="red"
-            icon={<AlertIcon size={16} />}
-            title="无法打开这篇文档"
-            role="alert"
-          >
-            <Stack gap="sm" align="flex-start">
-              <Text size="sm">{activeError ?? '请从左侧选择其他文档。'}</Text>
+          <ErrorMessage text={activeError || "无法打开这篇文档"} />
+          <Stack gap="sm" align="flex-start">
               <Button onClick={onRetry}>重新加载文档</Button>
               {!readOnly && can('create') && (
                 <Button
@@ -119,7 +113,7 @@ export function EditorPane({
                 </Button>
               )}
             </Stack>
-          </Alert>
+
         </div>
       </section>
     );
@@ -160,14 +154,16 @@ export function EditorPane({
         <div className={classes.editorSurface}>
           <Readers online={live.online} />
           <Portal target="#save-feedback">
-            {draft.liveId && !dirty && saveStatus !== 'error' && saveStatus !== 'saving' ? (
+            {saveStatus === "error" && canSave ? (
+              <Button size="compact-xs" variant="light" onClick={onSave}>重试保存</Button>
+            ) : draft.liveId && !dirty && saveStatus !== "saving" ? (
               <Text
                 size="xs"
                 c={live.blocked ? 'red' : 'var(--app-muted)'}
                 role="status"
                 title={live.online.map((p) => p.name).join('、')}
               >
-                {live.status}
+                {live.blocked ? '已断开' : live.status}
 
                 {live.room?.role === 'reader' ? '· 只读' : ''}
               </Text>
@@ -227,20 +223,11 @@ export function EditorPane({
             mt="sm"
           />
 
-          {saveStatus === 'error' && saveError !== null ? (
-            <Alert variant="light" color="red" role="alert" mt="xs" icon={<AlertIcon size={16} />}>
-              <Text size="xs">{saveError}内容仍保留在编辑区。</Text>
-              {canSave && (
-                <Button size="xs" variant="light" onClick={onSave}>
-                  重试保存
-                </Button>
-              )}
-            </Alert>
-          ) : null}
+          <ErrorMessage text={saveStatus === "error" ? (saveError || "保存失败") + " 内容仍保留在编辑区。" : null} />
 
           <Suspense fallback={<Skeleton height={200} />}>
             {live.blocked ? (
-              <Alert color="red">{live.status}</Alert>
+              <ErrorMessage text={live.status} />
             ) : draft.liveId && !live.room ? (
               <Skeleton height={240} />
             ) : live.room?.board ? (

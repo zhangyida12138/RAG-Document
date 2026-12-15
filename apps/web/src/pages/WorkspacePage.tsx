@@ -1,3 +1,4 @@
+import { message, ErrorMessage } from '../components/message.tsx';
 import { Publish } from '../features/notes/Publish.tsx';
 import { Modal } from '@mantine/core';
 import { Permissions, useCan } from '../features/notes/permissions.ts';
@@ -11,7 +12,7 @@ import { ApiError, requestJson } from '../api/http.ts';
 import { Actions } from '../features/notes/Actions.tsx';
 import { useState, useEffect } from 'react';
 
-import { Alert, AppShell, ActionIcon, Drawer, Group, Text } from '@mantine/core';
+import { AppShell, ActionIcon, Drawer, Group, Text } from '@mantine/core';
 import { useDisclosure, useMediaQuery, useLocalStorage } from '@mantine/hooks';
 
 import { logout } from '../api/auth.ts';
@@ -53,7 +54,10 @@ export function WorkspacePage() {
           location.replace('/login');
           return;
         }
-        if (alive && current === seq) setFailed(true);
+        if (alive && current === seq) {
+          setFailed(true);
+          message.error('工作区加载失败，请重试');
+        }
       }
     }
     void load();
@@ -103,7 +107,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
     !can('read') || (!!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader'));
 
   useEffect(() => {
-    document.title = (doc.draft?.title || '工作区') + '';
+    document.title = doc.draft?.title || '工作区';
   }, [doc.draft?.title]);
   const ancestors = [];
   let parent = doc.notes.find((n) => n.id === doc.activeId)?.parentId;
@@ -129,7 +133,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
     // 先把未保存的改动落库，再撤销会话，避免退出时丢掉最后一次输入
     if (!(await doc.saveNow()) || !(await settleChanges())) {
       setSigningOut(false);
-      window.alert('仍有内容等待保存，请恢复网络后再退出。');
+      message.error('仍有内容等待保存，请恢复网络后再退出。');
       return;
     }
     try {
@@ -137,7 +141,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
     } catch (error) {
       if (!(error instanceof ApiError && error.status === 401)) {
         setSigningOut(false);
-        window.alert('退出失败，请检查网络后重试');
+        message.error('退出失败，请检查网络后重试');
         return;
       }
     }
@@ -260,21 +264,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
                 onCreate={readOnly ? () => {} : doc.createDocument}
               />
             )}
-            {doc.moveError && (
-              <Alert
-                color="orange"
-                withCloseButton
-                closeButtonLabel="关闭提示"
-                onClose={doc.dismissMoveError}
-              >
-                移动未完成。{doc.moveError}
-              </Alert>
-            )}
-            {doc.createError === null ? null : (
-              <Text size="xs" c="var(--mantine-color-red-6)" ta="center" pb="xs" role="alert">
-                {doc.createError}
-              </Text>
-            )}
+            <ErrorMessage text={doc.moveError && "移动未完成。" + doc.moveError} />
+            <ErrorMessage text={doc.createError} />
           </div>
         </AppShell.Main>
       </AppShell>

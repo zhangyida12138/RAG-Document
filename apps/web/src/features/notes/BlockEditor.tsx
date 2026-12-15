@@ -1,3 +1,4 @@
+import { message } from '../../components/message.tsx';
 import { InkMenu } from './InkMenu.tsx';
 import { FontPicker } from './Fonts.tsx';
 import { DocumentOutline } from './DocumentOutline.tsx';
@@ -134,11 +135,11 @@ function Toolbar({ editor }: { editor: Editor }) {
             placeholder="https://"
             value={url ?? ''}
             onChange={(e) => setUrl(e.target.value.trim())}
-            error={!ok ? '仅支持 HTTP 或 HTTPS 地址' : undefined}
+            error={!ok}
           />
           <Button
-            disabled={!ok}
             onClick={() => {
+              if (!ok) return message.error('仅支持 HTTP 或 HTTPS 地址');
               const chain = editor.chain().focus().extendMarkRange('link');
               if (!url) chain.unsetLink().run();
               else if (editor.state.selection.empty && !editor.isActive('link'))

@@ -1,3 +1,4 @@
+import { message, ErrorMessage } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useLocalStorage } from '@mantine/hooks';
@@ -23,7 +24,7 @@ import { Alert, Button, Group, NavLink, ScrollArea, Skeleton, Stack, Text } from
 import { NOTE_MAX_DEPTH } from '@ragdoc/contracts';
 import type { NoteSummary } from '@ragdoc/contracts';
 
-import { AlertIcon, PlusIcon } from '../../components/icons.tsx';
+import { PlusIcon } from '../../components/icons.tsx';
 
 import classes from './notes.module.css';
 
@@ -234,11 +235,9 @@ export function DocumentTree({
   );
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
   const display = (note: NoteSummary) => note.name ?? note.title;
   function show(op: 'rename' | 'create' | 'archive', note?: NoteSummary) {
     setMenu(null);
-    setError('');
     setName(op === 'rename' && note ? display(note) : '');
     setDialog({ op, note });
   }
@@ -264,7 +263,7 @@ export function DocumentTree({
       setDialog(null);
       onRetry();
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -379,20 +378,12 @@ export function DocumentTree({
           {status === 'loading' ? <TreeSkeleton /> : null}
 
           {status === 'error' ? (
-            <Alert
-              variant="light"
-              color="red"
-              icon={<AlertIcon size={16} />}
-              title="文档列表加载失败"
-              role="alert"
-            >
-              <Stack gap="xs" align="flex-start">
-                <Text size="xs">{errorMessage ?? '请稍后重试。'}</Text>
-                <Button size="compact-xs" variant="light" onClick={onRetry}>
+            <>
+              <ErrorMessage text={errorMessage || "文档列表加载失败"} />
+              <Button size="compact-xs" variant="light" onClick={onRetry}>
                   重试
-                </Button>
-              </Stack>
-            </Alert>
+              </Button>
+            </>
           ) : null}
 
           {status === 'ready' && rows.length === 0 ? (
@@ -611,11 +602,7 @@ export function DocumentTree({
                 onChange={(e) => setName(e.currentTarget.value)}
               />
             )}
-            {error && (
-              <Text c="red" role="alert">
-                {error}
-              </Text>
-            )}
+
             <Group justify="end">
               <Button variant="default" disabled={busy} onClick={() => setDialog(null)}>
                 取消

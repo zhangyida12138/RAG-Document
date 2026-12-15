@@ -1,6 +1,7 @@
+import { message } from '../../components/message.tsx';
 import type { Format } from './archives.ts';
 import { useState } from 'react';
-import { Alert, NativeSelect, Button, Checkbox, Group, Stack, Text, TextInput } from '@mantine/core';
+import { NativeSelect, Button, Checkbox, Group, Stack, Text, TextInput } from '@mantine/core';
 import type { UseDocumentResult } from './useDocument.ts';
 import { settleChanges } from './live.ts';
 
@@ -11,7 +12,6 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
   const [format, setFormat] = useState<Format>('auto');
   const kind = format === 'auto' ? (ids.length > 1 ? 'zip' : 'md') : format;
   const [query, setQuery] = useState('');
-  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const visible = notes.filter((n) =>
     ((n.name ?? '') + ' ' + n.title).toLowerCase().includes(query.trim().toLowerCase()),
@@ -31,13 +31,12 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
   }
   async function download() {
     setBusy(true);
-    setError('');
     try {
       if (!(await doc.saveNow()) || !(await settleChanges())) throw Error('仍有内容未保存，请稍后重试');
       const { downloadDocuments } = await import('./markdown.ts');
       await downloadDocuments(ids, format);
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -50,7 +49,7 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
           onClick={() => {
             const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="协作画板"]');
             if (!canvas) {
-              setError('画板尚未就绪');
+              message.error('画板尚未就绪');
               return;
             }
             const a = document.createElement('a');
@@ -131,7 +130,6 @@ export function ExportPanel({ doc }: { doc: UseDocumentResult }) {
       ) : (
         !board && <Text c="dimmed">暂无可导出的文档</Text>
       )}
-      {error && <Alert color="red">{error}</Alert>}
     </Stack>
   );
 }

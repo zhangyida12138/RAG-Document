@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { message } from '../../components/message.tsx';
 import { Button, ColorPicker, Group, Popover, TextInput, UnstyledButton, convertHsvaTo, parseColor } from '@mantine/core';
 import { Check, ChevronDown, RotateCcw, X } from 'lucide-react';
 import styles from './InkMenu.module.css';
@@ -26,6 +27,7 @@ export function InkMenu({ label, value, onChange, onReset, compact }: Props) {
   const [draft, setDraft] = useState(color);
   const valid = /^#[0-9a-f]{6}$/i.test(draft);
   function apply(next: string) {
+    if (!/^#[0-9a-f]{6}$/i.test(next)) return message.error('请输入六位十六进制色值，例如 #1664D9');
     setOpened(false);
     onChange(next);
   }
@@ -79,8 +81,8 @@ export function InkMenu({ label, value, onChange, onReset, compact }: Props) {
             <TextInput size="xs" aria-label="十六进制色值" value={draft} error={!valid} maxLength={7}
               leftSection={<span className={styles.dot} style={{ background: valid ? draft : color }} />}
               onChange={e => setDraft(e.currentTarget.value.replace(/^#?/, '#'))}
-              onKeyDown={e => { if (e.key === 'Enter' && valid) { e.preventDefault(); apply(draft); } }} />
-            <Button size="xs" disabled={!valid} onClick={() => apply(draft)}>应用</Button>
+              onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); apply(draft); } }} />
+            <Button size="xs" onClick={() => apply(draft)}>应用</Button>
           </Group>
         </>}
       </Popover.Dropdown>

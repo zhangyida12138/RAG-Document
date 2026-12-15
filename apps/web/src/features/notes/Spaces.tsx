@@ -1,8 +1,9 @@
+import { message } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
 import { useMediaQuery } from '@mantine/hooks';
 import { ChevronDown, Layers } from 'lucide-react';
 import { useState } from 'react';
-import { Alert, Button, Group, Menu, Modal, Stack, TextInput, Text } from '@mantine/core';
+import { Button, Group, Menu, Modal, Stack, TextInput, Text } from '@mantine/core';
 import { postJson } from '../../api/http.ts';
 import { spaceId } from './api.ts';
 export type Space = { id: string; name: string; role: 'owner' | 'editor' | 'reader' };
@@ -12,7 +13,6 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
   const compact = useMediaQuery('(max-width: 36em)');
   const [mode, setMode] = useState<'create' | 'join'>();
   const [value, setValue] = useState('');
-  const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const active = spaces.find((s) => s.id === spaceId);
   const go = (id?: string) => location.assign(id ? '/?space=' + encodeURIComponent(id) : '/');
@@ -26,7 +26,7 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
       });
       go(id);
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -74,7 +74,6 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
         onClose={() => {
           setMode(undefined);
           setValue('');
-          setError('');
         }}
         centered
         title={mode === 'join' ? '加入团队空间' : '创建团队空间'}
@@ -87,7 +86,6 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
             value={value}
             onChange={(e) => setValue(e.target.value)}
           />
-          {error && <Alert color="red">{error}</Alert>}
           <Group justify="end">
             <Button disabled={!value.trim()} loading={busy} onClick={submit}>
               {mode === 'join' ? '加入' : '创建'}

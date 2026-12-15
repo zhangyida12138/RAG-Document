@@ -1,4 +1,5 @@
 import { Extension, type ChainedCommands } from '@tiptap/core';
+import { shift, size } from '@floating-ui/dom';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
 import { Suggestion, exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
 import { useEffect, useMemo, useState } from 'react';
@@ -83,7 +84,7 @@ const options: Item[] = [
   {
     name: '待办事项',
     icon: ListChecks,
-    keywords: 'todo task checkbox 任务 清单',
+    keywords: 'todo task checkbox 任务 清单 任务列表 待办列表',
     hint: '[]',
     apply: (c) => c.toggleTaskList(),
   },
@@ -110,7 +111,7 @@ const options: Item[] = [
     hint: '---',
     apply: (c) => c.setHorizontalRule(),
   },
-  { name: '粗体', icon: Bold, keywords: 'bold 加粗', hint: '', apply: (c) => c.toggleBold() },
+  { name: '粗体', icon: Bold, keywords: 'bold 加粗', hint: '**', apply: (c) => c.toggleBold() },
   { name: '斜体', icon: Italic, keywords: 'italic', hint: '', apply: (c) => c.toggleItalic() },
   { name: '删除线', icon: Strikethrough, keywords: 'strike', hint: '', apply: (c) => c.toggleStrike() },
 ];
@@ -119,18 +120,17 @@ function matches(item: Item, raw: string) {
     .normalize('NFKC')
     .trim()
     .toLowerCase()
-    .replace(/^\+(?=.)/, '');
+    .replace(/^\+/, '').trim();
   if (!query) return true;
-  if (/^#+$/.test(query)) return item.hint === query;
-  if (item.hint === query) return true;
-  if (query === '+' || query === '*') return item.icon === List;
+  if (item.hint.startsWith(query)) return true;
+  if (query === '*') return item.icon === List || item.icon === Bold;
   if (query === '**') return item.icon === Bold;
   if (query === '~~') return item.icon === Strikethrough;
   if (query === '__') return item.icon === Bold;
-  if (query === '_') return item.icon === Italic;
+  if (query === '_') return item.icon === Italic || item.icon === Bold;
   if (query === '[') return item.icon === ListChecks;
   if (query === '--') return item.icon === Minus;
-  return item.name.includes(query) || item.keywords.split(' ').some((word) => word.startsWith(query));
+  return item.name.includes(query) || item.keywords.split(' ').some((word) => word.includes(query));
 }
 type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
 export function useSlash(boards: boolean) {
@@ -146,6 +146,19 @@ export function useSlash(boards: boolean) {
             Suggestion<Item>({
               editor: this.editor,
               char: '/',
+              floatingUi: {
+                strategy: 'fixed',
+                middleware: [
+                  shift({ padding: 8 }),
+                  size({
+                    padding: 8,
+                    apply({ elements, availableHeight, availableWidth }) {
+                      elements.floating.style.setProperty('--slash-height', Math.max(0, availableHeight) + 'px');
+                      elements.floating.style.setProperty('--slash-width', Math.max(0, availableWidth) + 'px');
+                    },
+                  }),
+                ],
+              },
               allowedPrefixes: null,
               allow: ({ editor, state, range }) => {
                 const pos = state.doc.resolve(range.from);
@@ -225,7 +238,14 @@ export function useSlash(boards: boolean) {
     [boards],
   );
   useEffect(() => {
-    popup?.host.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' });
+    const list = popup?.host.querySelector<HTMLElement>('[role=listbox]');
+    const selected = list?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (!list || !selected) return;
+    const row = selected.getBoundingClientRect();
+    const box = list.getBoundingClientRect();
+    if (popup?.index === 0) list.scrollTop = 0;
+    else if (row.top < box.top) list.scrollTop -= box.top - row.top + 6;
+    else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom + 6;
   }, [popup]);
   const panel =
     popup &&

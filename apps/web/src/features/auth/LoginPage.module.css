@@ -77,9 +77,6 @@
   box-shadow: 0 3px 10px #2456a820;
 }
 .social:disabled { opacity: .6; cursor: wait; }
-.alert {
-  align-items: flex-start;
-}
 .card label {
   font-size: 14px;
   font-weight: 500;

@@ -1,3 +1,4 @@
+import { message } from '../../components/message.tsx';
 import { useState } from 'react';
 import { Button, Stack, Text, PasswordInput, Alert } from '@mantine/core';
 import { postJson } from '../../api/http.ts';
@@ -7,9 +8,8 @@ export function AccountPassword() {
   const [confirm, setConfirm] = useState('');
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
-  const [error, setError] = useState('');
   async function submit() {
-    if (password !== confirm) return setError('两次输入的新密码不一致');
+    if (password !== confirm) return message.error('两次输入的新密码不一致');
     setBusy(true);
     try {
       await postJson('/api/auth/password', { current, password });
@@ -18,7 +18,7 @@ export function AccountPassword() {
       setConfirm('');
       setCurrent('');
     } catch (e) {
-      setError((e as Error).message);
+      message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -59,7 +59,6 @@ export function AccountPassword() {
         <Text size="xs" c="dimmed">
           其他浏览器和设备将退出登录，请先保存改动。
         </Text>
-        {error && <Alert color="red">{error}</Alert>}
         <Button type="submit" loading={busy}>
           更新密码
         </Button>
