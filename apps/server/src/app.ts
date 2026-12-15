@@ -1,3 +1,4 @@
+import { uploadMedia, readMedia } from './routes/media.ts';
 import { handleSearch } from './routes/search.ts';
 import { handleLinkPreview } from './routes/linkPreview.ts';
 import { unpackArchive } from './routes/unpack.ts';
@@ -86,6 +87,8 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/link-preview', handler: handleLinkPreview },
   { method: 'POST', pathname: '/api/note-search', handler: handleSearch },
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
+  { method: 'POST', pathname: '/api/notes/:id/media', handler: uploadMedia },
+  { method: 'GET', pathname: '/api/media/:id', handler: readMedia },
   { method: 'POST', pathname: '/api/notes', handler: handleCreateNote },
   { method: 'GET', pathname: '/api/notes/:id', handler: handleGetNote },
   { method: 'PATCH', pathname: '/api/notes/:id', handler: handleUpdateNote },

@@ -84,6 +84,18 @@ const schema = getSchema([
     }),
   }),
   Node.create({
+    name: 'localMedia', inline: true, group: 'inline', atom: true,
+    addAttributes: () => ({
+      id: { default: '', validate(value: unknown) {
+        if (typeof value !== 'string' || !referenceId.test(value)) throw new RangeError('媒体标识无效');
+      } },
+      kind: { default: 'image', validate(value: unknown) {
+        if (value !== 'image' && value !== 'video' && value !== 'audio') throw new RangeError('媒体类型无效');
+      } },
+      name: { default: '', validate: 'string' },
+    }),
+  }),
+  Node.create({
     name: 'image', inline: true, group: 'inline', atom: true,
     addAttributes: () => ({
       src: { default: '', validate(value: unknown) {

@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS note_media (
+  id CHAR(36) PRIMARY KEY,
+  note_id CHAR(36) NOT NULL,
+  mime VARCHAR(40) NOT NULL,
+  byte_size INT UNSIGNED NOT NULL,
+  data LONGBLOB NOT NULL,
+  INDEX media_note (note_id),
+  FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin;

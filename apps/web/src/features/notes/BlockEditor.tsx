@@ -1,3 +1,6 @@
+import { mediaTypes, type MediaKind } from '@ragdoc/contracts';
+import { insertFiles, mediaDrop } from './localMedia.ts';
+import { Paperclip } from 'lucide-react';
 import { FindPanel, findExtension } from './FindPanel.tsx';
 import { pasteReference } from './referenceNode.ts';
 import { message } from '../../components/message.tsx';
@@ -181,13 +184,23 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
   const boards = useCan()('board');
   const [picking, setPicking] = useState(false);
   const openReference = useCallback(() => setPicking(true), []);
-  const { slash, panel } = useSlash(boards, openReference);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploads, setUploads] = useState(0);
+  const progress = useCallback((delta: number) => setUploads(n => n + delta), []);
+  const pick = useCallback((kind?: MediaKind) => {
+    const input = fileInput.current;
+    if (!input) return;
+    input.accept = (kind ? mediaTypes[kind] : Object.values(mediaTypes).flat()).join(',');
+    input.click();
+  }, []);
+  const { slash, panel } = useSlash(boards, openReference, pick);
   const editor = useEditor(
     {
       editable: !readOnly,
       extensions: [
         Markdown,
         ...layoutExtensions,
+        mediaDrop(noteId, progress),
         Extension.create({
           name: 'resizeTableEdges',
           addProseMirrorPlugins: () => [new Plugin({ view: resizeView })],
@@ -223,7 +236,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' },
       },
     },
-    [readOnly, doc, boards],
+    [readOnly, doc, boards, noteId, progress],
   );
   useEffect(() => {
     if (!editor) return;
@@ -279,6 +292,22 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
             <Toolbar editor={editor} openReference={openReference} />
           </div>
         </BubbleMenu>
+      )}
+      {!readOnly && (
+        <Group gap="xs" mb={4}>
+          <input type="file" hidden multiple ref={fileInput} aria-label="选择本地媒体"
+            onChange={event => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = '';
+              void insertFiles(editor, noteId, files, editor.state.selection.from, progress);
+            }} />
+          <Button size="compact-xs" variant="subtle" color="gray" leftSection={<Paperclip size={14} />}
+            title="从本地选择图片、视频或音频，也可拖入正文。单个文件不超过 25 MB"
+            onMouseDown={event => event.preventDefault()} onClick={() => pick()}>
+            插入媒体
+          </Button>
+          {uploads > 0 && <span role="status">正在上传媒体…</span>}
+        </Group>
       )}
       <div ref={host} className={styles.blockHost}>
         <EditorContent editor={editor} className={styles.body} />

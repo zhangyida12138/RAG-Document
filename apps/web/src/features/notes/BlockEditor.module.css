@@ -351,3 +351,11 @@
   & :global(.hljs-built_in), & :global(.hljs-symbol) { color: #ffb674; }
   & :global(.hljs-name), & :global(.hljs-selector-class), & :global(.hljs-tag) { color: #7ee787; }
 }
+
+.body :is(img, audio, video)[src^="/api/media/"] {
+  max-width: 100%;
+  max-height: 70vh;
+  vertical-align: middle;
+  border-radius: 6px;
+  margin-block: 4px;
+}

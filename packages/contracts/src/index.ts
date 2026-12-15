@@ -46,6 +46,15 @@ export type ReferenceTarget = {
   snapshot?: string;
 };
 // Reserve space for JSON escaping and collaborative edits below the 1 MiB request limit.
+export const MEDIA_LIMIT = 25 * 1024 * 1024;
+export const mediaTypes = {
+  image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'],
+  video: ['video/mp4', 'video/webm', 'video/ogg'],
+  audio: ['audio/mpeg', 'audio/wav', 'audio/ogg', 'audio/mp4', 'audio/webm', 'audio/flac'],
+};
+export type MediaKind = keyof typeof mediaTypes;
+export type MediaRef = { id: string; kind: MediaKind; name: string };
+
 export const NOTE_IMAGE_MAX_LENGTH = 700_000;
 
 function fitsRichDocument(raw: string) {

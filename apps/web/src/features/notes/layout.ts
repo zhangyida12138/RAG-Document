@@ -1,3 +1,4 @@
+import { localMedia } from './localMedia.ts';
 import { CellSelection, deleteRow, deleteColumn } from '@tiptap/pm/tables';
 import { TableKit } from '@tiptap/extension-table';
 import type { Transaction } from '@tiptap/pm/state';
@@ -92,6 +93,7 @@ export const layout = Extension.create({
   },
 });
 export const layoutExtensions = [
+  localMedia,
   Node.create({
     name: 'image', inline: true, group: 'inline', atom: true,
     addAttributes: () => ({ src: { default: '' }, alt: { default: '' } }),

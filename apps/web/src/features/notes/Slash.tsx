@@ -1,3 +1,4 @@
+import type { MediaKind } from '@ragdoc/contracts';
 import { Extension, type ChainedCommands } from '@tiptap/core';
 import { shift, size } from '@floating-ui/dom';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
@@ -6,6 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { UnstyledButton } from '@mantine/core';
 import {
+  Image, Video, Music,
   Heading1,
   Heading2,
   Heading3,
@@ -28,6 +30,7 @@ import {
 import styles from './BlockEditor.module.css';
 
 type Item = {
+  media?: MediaKind;
   name: string;
   icon: LucideIcon;
   keywords: string;
@@ -36,6 +39,9 @@ type Item = {
 };
 const options: Item[] = [
   { name: '正文', icon: Pilcrow, keywords: 'text paragraph p', hint: '', apply: (c) => c.setParagraph() },
+  { name: '图片', media: 'image', icon: Image, keywords: 'image photo img 照片 媒体', hint: '', apply: c => c },
+  { name: '视频', media: 'video', icon: Video, keywords: 'video mp4 媒体', hint: '', apply: c => c },
+  { name: '音频', media: 'audio', icon: Music, keywords: 'audio music mp3 音乐 媒体', hint: '', apply: c => c },
   { name: '引用页面', icon: Files, keywords: 'reference link url 网页 网址 引用文章 引用画板 页面链接', hint: '', apply: c => c },
   {
     name: '画板',
@@ -135,7 +141,7 @@ function matches(item: Item, raw: string) {
   return item.name.includes(query) || item.keywords.split(' ').some((word) => word.includes(query));
 }
 type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
-export function useSlash(boards: boolean, openReference: () => void) {
+export function useSlash(boards: boolean, openReference: () => void, pick: (kind: MediaKind) => void) {
   const [popup, setPopup] = useState<Popup | null>(null);
   const slash = useMemo(
     () =>
@@ -183,7 +189,9 @@ export function useSlash(boards: boolean, openReference: () => void) {
                 ),
               command: ({ editor, range, props }) => {
                 const chain = editor.chain().focus().deleteRange(range);
-                if (props.apply(chain).run() && props.icon === Files) openReference();
+                if (!props.apply(chain).run()) return;
+                if (props.icon === Files) openReference();
+                if (props.media) pick(props.media);
               },
               render: () => {
                 let active: Popup | null = null;
@@ -239,7 +247,7 @@ export function useSlash(boards: boolean, openReference: () => void) {
           ];
         },
       }),
-    [boards, openReference],
+    [boards, openReference, pick],
   );
   useEffect(() => {
     const list = popup?.host.querySelector<HTMLElement>('[role=listbox]');
