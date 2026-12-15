@@ -308,7 +308,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         if (restrictBoard)
           doc.once('afterTransaction', (tx) => {
             for (const [key, map] of doc.share) {
-              if ((key.startsWith('board:') || key.startsWith('images:')) && tx.changed.has(map))
+              if ((key.startsWith('board:') || key.startsWith('layers:') || key.startsWith('images:')) && tx.changed.has(map))
                 boardChanged = true;
             }
           });
@@ -321,6 +321,14 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         }
         Y.applyUpdate(doc, data);
         validateImages(doc);
+        for (const key of doc.share.keys()) {
+          if (!key.startsWith('layers:')) continue;
+          const layers = doc.getMap(key);
+          const order = layers.get('order');
+          if (layers.size && (layers.size !== 1 || !Array.isArray(order) ||
+            order.some(id => typeof id !== 'string') || new Set(order).size !== order.length))
+            throw new RangeError('画板层级数据不合法');
+        }
         if (boardChanged) {
           await db.rollback();
           peer.socket.close(4003);

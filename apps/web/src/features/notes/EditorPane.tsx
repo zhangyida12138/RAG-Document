@@ -235,11 +235,11 @@ export function EditorPane({
             ) : draft.liveId && !live.room ? (
               <Skeleton height={240} />
             ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (
-              <MarkdownPage doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
+              <MarkdownPage noteId={noteId} doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
                 readOnly={!!readOnly || !can('edit') || live.room?.role === 'reader'}
                 save={value => onChange({ content: MARKDOWN_PREFIX + value })} startBody={startBody} />
             ) : live.room?.board ? (
-              <Board
+              <Board noteId={noteId}
                 doc={live.room.doc}
                 readOnly={!can('board') || !can('edit') || live.room.role === 'reader'}
               />

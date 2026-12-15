@@ -77,7 +77,46 @@ function reveal(editor: Editor) {
   });
 }
 
-export function FindPanel({ editor, noteId }: { editor: Editor; noteId: string }) {
+export function FindRow({ input, label, query, index, count, change, close }: {
+  input: React.RefObject<HTMLInputElement | null>;
+  label: string;
+  query: string;
+  index: number;
+  count: number;
+  change: (action: { query?: string; step?: number }) => void;
+  close: () => void;
+}) {
+  return (
+    <>
+      <TextInput ref={input} size="xs" aria-label={label} placeholder={label} value={query}
+        onChange={e => change({ query: e.currentTarget.value })}
+        onKeyDown={e => {
+          if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            change({ step: e.shiftKey ? -1 : 1 });
+          }
+        }} />
+      <span className={styles.count} role="status">{count ? index + 1 : 0}/{count}</span>
+      <ActionIcon variant="subtle" aria-label="上一个匹配" disabled={!count} onClick={() => change({ step: -1 })}>
+        <ArrowUp size={16} />
+      </ActionIcon>
+      <ActionIcon variant="subtle" aria-label="下一个匹配" disabled={!count} onClick={() => change({ step: 1 })}>
+        <ArrowDown size={16} />
+      </ActionIcon>
+      <ActionIcon color="gray" variant="subtle" aria-label="关闭查找"
+        onClick={close}>
+        <X size={16} />
+      </ActionIcon>
+    </>
+  );
+}
+
+export function FindPanel({ editor, noteId, mode, setMode }: {
+  editor: Editor;
+  noteId: string;
+  mode?: string;
+  setMode?: (mode: string) => void;
+}) {
   const input = useRef<HTMLInputElement>(null);
   const [opened, setOpened] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -106,17 +145,25 @@ export function FindPanel({ editor, noteId }: { editor: Editor; noteId: string }
     return () => window.removeEventListener('keydown', shortcut, true);
   }, [editor, opened]);
 
+  useEffect(() => {
+    if (mode === '预览' && !editor.isDestroyed) {
+      editor.view.dispatch(editor.state.tr.setMeta(find, { query: '' }));
+      setOpened(false);
+    }
+  }, [mode, editor]);
+
   useEffect(() => bindFind(noteId, command => {
     if (editor.isDestroyed) return;
     const { selection, doc, tr } = editor.state;
     const text = command.query ?? (editor.isFocused && !selection.empty && selection.$from.sameParent(selection.$to)
       ? doc.textBetween(selection.from, selection.to) : '');
     if (text) editor.view.dispatch(tr.setMeta(find, { query: text }));
+    setMode?.('编辑');
     setOpened(true);
     setExpanded(command.replace && editor.isEditable);
     requestAnimationFrame(() => input.current?.select());
     reveal(editor);
-  }), [editor, noteId]);
+  }), [editor, noteId, setMode]);
 
   function change(action: { query?: string; step?: number }) {
     editor.view.dispatch(editor.state.tr.setMeta(find, action));
@@ -146,25 +193,8 @@ export function FindPanel({ editor, noteId }: { editor: Editor; noteId: string }
               {expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
             </ActionIcon>
           )}
-          <TextInput ref={input} size="xs" aria-label="查找正文" placeholder="查找正文" value={query}
-            onChange={e => change({ query: e.currentTarget.value })}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault();
-                change({ step: e.shiftKey ? -1 : 1 });
-              }
-            }} />
-          <span className={styles.count} role="status">{count ? index + 1 : 0}/{count}</span>
-          <ActionIcon variant="subtle" aria-label="上一个匹配" disabled={!count} onClick={() => change({ step: -1 })}>
-            <ArrowUp size={16} />
-          </ActionIcon>
-          <ActionIcon variant="subtle" aria-label="下一个匹配" disabled={!count} onClick={() => change({ step: 1 })}>
-            <ArrowDown size={16} />
-          </ActionIcon>
-          <ActionIcon color="gray" variant="subtle" aria-label="关闭查找"
-            onClick={() => { change({ query: '' }); setOpened(false); editor.view.focus(); }}>
-            <X size={16} />
-          </ActionIcon>
+          <FindRow input={input} label="查找正文" query={query} index={index} count={count}
+            change={change} close={() => { change({ query: '' }); setOpened(false); editor.view.focus(); }} />
         </div>
         {expanded && editor.isEditable && (
           <div className={styles.row}>

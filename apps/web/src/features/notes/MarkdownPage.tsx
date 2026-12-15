@@ -1,3 +1,4 @@
+import { FindPanel, findExtension } from './FindPanel.tsx';
 import { SegmentedControl } from '@mantine/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import Collaboration from '@tiptap/extension-collaboration';
@@ -27,7 +28,8 @@ function Preview({ source }: { source: string }) {
   return <EditorContent className={classes.markdownPreview} editor={editor} />;
 }
 
-export default function MarkdownPage({ doc, initial, readOnly, save, startBody }: {
+export default function MarkdownPage({ noteId, doc, initial, readOnly, save, startBody }: {
+  noteId: string;
   doc?: Y.Doc;
   initial: string;
   readOnly: boolean;
@@ -37,7 +39,7 @@ export default function MarkdownPage({ doc, initial, readOnly, save, startBody }
   const [mode, setMode] = useState(readOnly ? '预览' : '编辑');
   const [source, setSource] = useState(initial);
   const editor = useEditor({
-    extensions: [Document, Paragraph, Text, ...(doc ? [Collaboration.configure({ document: doc })] : [])],
+    extensions: [Document, Paragraph, Text, findExtension, ...(doc ? [Collaboration.configure({ document: doc })] : [])],
     editable: !readOnly,
     content: doc ? undefined : {
       type: 'doc',
@@ -75,6 +77,7 @@ export default function MarkdownPage({ doc, initial, readOnly, save, startBody }
   }, [editor, readOnly, startBody]);
   return (
     <>
+      {editor && <FindPanel editor={editor} noteId={noteId} mode={mode} setMode={setMode} />}
       <SegmentedControl data={['编辑', '预览']} value={mode} onChange={setMode} size="xs" mb="md" />
       <EditorContent hidden={mode !== '编辑'} className={classes.markdownSource} editor={editor} />
       {mode === '预览' && <Preview source={source} />}

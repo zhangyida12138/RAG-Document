@@ -133,6 +133,45 @@ export function rotate(p: Point, o: Point, degrees: number) {
     y = p.y - o.y;
   return { x: o.x + x * c - y * s, y: o.y + x * s + y * c };
 }
+export const corners = [
+  { x: -1, y: -1 }, { x: 1, y: -1 }, { x: 1, y: 1 }, { x: -1, y: 1 },
+] as const;
+export type Corner = typeof corners[number];
+
+export function resizeCorner(shape: Shape, corner: Corner, delta: Point, free: boolean) {
+  const b = rawBox(shape);
+  const angle = shape.angle ?? 0;
+  // 在元素自身坐标系中计算尺寸，再将中心平移量转回画布坐标，保持对角不动。
+  const origin = { x: 0, y: 0 };
+  const local = rotate(delta, origin, -angle);
+  let w = b.w + corner.x * local.x;
+  let h = b.h + corner.y * local.y;
+  if (shape.tool === '画笔') {
+    w = b.w ? Math.max(1, w) : 0;
+    h = b.h ? Math.max(1, h) : 0;
+  } else if (shape.tool === '图片' && !free && b.w && b.h) {
+    const ratio = Math.max(24 / b.w, 20 / b.h, (w * b.w + h * b.h) / (b.w ** 2 + b.h ** 2));
+    w = b.w * ratio;
+    h = b.h * ratio;
+  } else if (shape.tool !== '箭头') {
+    w = Math.max(24, w);
+    h = Math.max(20, h);
+  }
+  const shift = rotate({ x: corner.x * (w - b.w) / 2, y: corner.y * (h - b.h) / 2 }, origin, angle);
+  const mid = center(b);
+  if (shape.tool === '画笔') {
+    const sx = b.w ? w / b.w : 1, sy = b.h ? h / b.h : 1;
+    return {
+      x: mid.x + shift.x + (shape.x - mid.x) * sx,
+      y: mid.y + shift.y + (shape.y - mid.y) * sy,
+      points: shape.points.map(p => ({ x: p.x * sx, y: p.y * sy })),
+    };
+  }
+  if (shape.w < 0) w = -w;
+  if (shape.h < 0) h = -h;
+  return { x: mid.x + shift.x - w / 2, y: mid.y + shift.y - h / 2, w, h };
+}
+
 export function box(s: Shape) {
   const b = rawBox(s);
   if (!s.angle) return b;

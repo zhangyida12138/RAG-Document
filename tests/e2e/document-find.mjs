@@ -118,10 +118,37 @@ try {
     await tab.close();
     assert.equal(page.url(),origin+'/#'+b.id);
   }
+  const md = await stores.notes.createNote({
+    ownerId: ids[0], title: 'Markdown 查找', content: 'ragdoc:markdown:1\n# alpha\nALPHA', createdAt: new Date(),
+  });
+  await page.goto(origin + '/?test=find#' + md.id);
+  await page.getByLabel('Markdown 源码').waitFor();
+  await page.getByText('预览', { exact: true }).click();
+  await page.keyboard.press('Control+h');
+  await find.fill('alpha');
+  assert.equal(await count.innerText(), '1/2');
+  await replace.fill('beta');
+  await panel.getByText('全部替换').click();
+  assert.equal(await page.getByLabel('Markdown 源码').textContent(), '# betabeta');
+  await page.keyboard.press('Escape');
+  await page.getByText('已保存', { exact: true }).first().waitFor();
+
+  const board = await stores.notes.createNote({
+    ownerId: ids[0], title: '画板查找', content: 'ragdoc:canvas:1', createdAt: new Date(),
+  });
+  await page.goto(origin + '/?test=board#' + board.id);
+  await page.locator('canvas[aria-label="协作画板"]').waitFor();
+  await page.keyboard.press('Control+f');
+  const boardFind = page.getByRole('search', { name: '画板查找' });
+  await boardFind.getByLabel('查找画板文字').fill('未匹配');
+  assert.equal(await boardFind.getByRole('status').innerText(), '0/0');
+  await page.keyboard.press('Escape');
+  await boardFind.waitFor({state: 'hidden'});
+
   const space = await server.request('/api/spaces', {method:'POST',headers,body:{op:'create',name:'搜索空间'}});
   const spaceId = (await space.json()).id;
   const other = await stores.notes.createNote({ownerId:ids[0],spaceId,title:'共享测试',content:'跨空间关键词',createdAt:new Date()});
-  await page.keyboard.press('Control+k');
+  await page.keyboard.press('Control+Shift+f');
   await globalSearch.fill('关键词');
   await page.getByRole('dialog').getByText('共享测试',{exact:true}).click();
   await page.waitForURL(origin+'/?space='+spaceId+'#'+other.id);

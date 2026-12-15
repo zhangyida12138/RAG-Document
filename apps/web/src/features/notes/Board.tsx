@@ -1,3 +1,7 @@
+import { layerActions, moveLayers, orderedShapes, type LayerAction } from './boardLayers.ts';
+import { bindFind } from './findCommands.ts';
+import { FindRow } from './FindPanel.tsx';
+import findStyles from './FindPanel.module.css';
 import { message } from '../../components/message.tsx';
 import { useComputedColorScheme } from '@mantine/core';
 import { InkMenu } from './InkMenu.tsx';
@@ -8,6 +12,7 @@ import { branches } from './branches.ts';
 import { overview } from './overview.ts';
 import { useEffect, useRef, useState } from 'react';
 import {
+  Paper, Portal,
   ActionIcon,
   Button,
   Group,
@@ -55,7 +60,7 @@ import {
   center,
   connect,
   template,
-  rawBox,
+  rawBox, corners, resizeCorner, type Corner,
   box,
   rotate,
   contains,
@@ -93,7 +98,10 @@ const nodes = [
   ['主题', Network],
   ['实体', Database],
 ] as const;
-type Action = { start: Point; old: Shape; preview: Shape; mode: 'move' | 'resize' | 'rotate' | 'draw' };
+type Action = { start: Point; old: Shape; preview: Shape; } & (
+  | { mode: 'resize'; corner: Corner }
+  | { mode: 'move' | 'rotate' | 'draw' }
+);
 type Control = {
   zoom: (n: number) => void;
   fit: () => void;
@@ -111,13 +119,14 @@ type Control = {
   changeColor: (value: string, field?: "color"|"fillColor"|"textColor") => void;
 };
 const normalize = (n: number) => ((Math.round(n) % 360) + 360) % 360;
-function handles(s: Shape, scale: number) {
+function handleAt(s: Shape, scale: number, p: Point) {
   const b = rawBox(s),
     o = center(b);
-  return {
-    turn: rotate({ x: o.x, y: b.y - 24 / scale }, o, s.angle ?? 0),
-    resize: rotate({ x: s.x + s.w, y: s.y + s.h }, o, s.angle ?? 0),
-  };
+  const q = rotate(p, o, -(s.angle ?? 0));
+  if (Math.hypot(q.x - o.x, q.y - b.y + 24 / scale) < 10 / scale) return { mode: 'rotate' as const };
+  const corner = corners.find(c => c.x === (q.x < o.x ? -1 : 1) && c.y === (q.y < o.y ? -1 : 1))!;
+  const dx = Math.abs(q.x - o.x) - b.w / 2, dy = Math.abs(q.y - o.y) - b.h / 2;
+  if (Math.hypot(dx, dy) < 12 / scale) return { mode: 'resize' as const, corner };
 }
 function Icon({
   name,
@@ -147,17 +156,22 @@ function Icon({
   );
 }
 export default function Board({
+  noteId,
   doc,
   readOnly,
   boardId,
 }: {
   doc: Y.Doc;
   readOnly: boolean;
+  noteId?: string;
   boardId?: string;
 }) {
   const dark = useComputedColorScheme('light') === 'dark';
   const refreshTheme = useRef<(() => void) | null>(null);
   useEffect(() => { refreshTheme.current?.(); }, [dark]);
+  const findInput = useRef<HTMLInputElement>(null);
+  const [search, setSearch] = useState<{ query: string; index: number; count: number }>();
+  const searchBoard = useRef<((action?: { query?: string; step?: number }) => void) | null>(null);
   const mini = useRef<HTMLCanvasElement>(null);
   const [branchCount, setBranchCount] = useState(0);
   const [count, setCount] = useState(0);
@@ -173,6 +187,9 @@ export default function Board({
   const current = useRef({ tool, color });
   current.current = { tool, color };
   const key = boardId ? 'board:' + boardId : 'shapes';
+  const [layerMenu, setLayerMenu] = useState<{ x: number; y: number }>();
+  const reorder = useRef<((action: LayerAction) => void) | null>(null);
+  const layers = doc.getMap<string[]>('layers:' + key);
   const shapes = doc.getMap<Shape>(key),
     assets = doc.getMap<Uint8Array>('images:' + key);
   function choose(t: Tool) {
@@ -183,7 +200,7 @@ export default function Board({
   useEffect(() => {
     const el = canvas.current!,
       ctx = el.getContext('2d')!;
-    const undo = new Y.UndoManager([shapes, assets], { captureTimeout: 0 });
+    const undo = new Y.UndoManager([shapes, assets, layers], { captureTimeout: 0 });
     let scale = 1,
       dx = 0,
       dy = 0,
@@ -215,6 +232,29 @@ export default function Board({
     for (const s of shapes.values())
       if (s.tool === '主题' && sessionStorage.getItem('branch:' + s.id)) folded.add(s.id);
     let tree = branches(shapes.values(), folded, visible);
+    function sortVisible() {
+      // 首次排序被撤销后，从原始图形顺序恢复，不能沿用上次的显示顺序。
+      const ordered = orderedShapes(shapes.values(), layers.get('order')).filter(item => visible.has(item.id));
+      visible.clear();
+      for (const item of ordered) visible.set(item.id, item);
+    }
+    sortVisible();
+    function layersChanged() {
+      sortVisible();
+      map.invalidate();
+      schedule();
+    }
+    layers.observe(layersChanged);
+    reorder.current = action => {
+      if (readOnly || !selection.size) return;
+      const all = orderedShapes(shapes.values(), layers.get('order'));
+      const next = moveLayers([...visible.values()], selection, action);
+      let i = 0;
+      const ids = all.map(item => visible.has(item.id) ? next[i++]!.id : item.id);
+      if (ids.some((id, index) => id !== all[index]!.id)) layers.set('order', ids);
+      schedule();
+      el.focus({ preventScroll: true });
+    };
     const badges = new Map<string, Point>();
     function toggle(id: string) {
       if (!tree.children.has(id)) return;
@@ -295,6 +335,35 @@ export default function Board({
       setSelected(shapes.get(id));
       schedule();
     }
+    let query = '', index = 0;
+    function findShapes(step = 0, navigate = true) {
+      const term = query.toLowerCase();
+      const hits = term ? Array.from(visible.values()).filter(item => item.text?.toLowerCase().includes(term)) : [];
+      index = hits.length ? (index + step + hits.length) % hits.length : 0;
+      const hit = hits[index];
+      if (navigate && hit) {
+        select(hit.id);
+        fitTo([hit]);
+      }
+      setSearch({ query, index, count: hits.length });
+    }
+    searchBoard.current = action => {
+      if (!action) {
+        query = '';
+        setSearch(undefined);
+        el.focus({ preventScroll: true });
+        return;
+      }
+      if (action.query !== undefined) {
+        query = action.query;
+        index = 0;
+      }
+      findShapes(action.step);
+    };
+    const unbind = noteId && bindFind(noteId, command => {
+      searchBoard.current?.({ query: command.query });
+      requestAnimationFrame(() => findInput.current?.select());
+    });
     function get(id: string) {
       if (drag?.preview.id === id) return drag.preview;
       const s = shapes.get(id);
@@ -332,9 +401,6 @@ export default function Board({
       ctx.scale(scale, scale);
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      visible.forEach((s) => {
-        if (s.tool === '连接') paintLink(ctx, s, get, selection.has(s.id), theme.dark);
-      });
       function render(s: Shape) {
         const b = box(s);
         if (
@@ -345,7 +411,9 @@ export default function Board({
         )
           return;
         paint(ctx, s, s.tool === '图片' ? cache.get(s.id) : undefined, theme.dark);
-        if (!readOnly && selection.has(s.id)) {
+      }
+      function outline(s: Shape) {
+        if (s.tool !== '连接') {
           const r = rawBox(s),
             o = center(r);
           ctx.save();
@@ -365,18 +433,25 @@ export default function Board({
             ctx.arc(o.x, r.y - 24 / scale, 5 / scale, 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
-            if (s.tool !== '画笔') {
-              ctx.fillRect(s.x + s.w - 5 / scale, s.y + s.h - 5 / scale, 10 / scale, 10 / scale);
-              ctx.strokeRect(s.x + s.w - 5 / scale, s.y + s.h - 5 / scale, 10 / scale, 10 / scale);
+            for (const corner of corners) {
+              const x = o.x + corner.x * (r.w / 2 + 3 / scale) - 5 / scale;
+              const y = o.y + corner.y * (r.h / 2 + 3 / scale) - 5 / scale;
+              ctx.fillRect(x, y, 10 / scale, 10 / scale);
+              ctx.strokeRect(x, y, 10 / scale, 10 / scale);
             }
           }
           ctx.restore();
         }
       }
-      visible.forEach((s) => {
-        if (s.tool !== '连接') render(drag ? get(s.id)! : s);
-      });
+      for (const s of visible.values()) {
+        if (s.tool === '连接') paintLink(ctx, s, get, selection.has(s.id), theme.dark);
+        else render(drag ? get(s.id)! : s);
+      }
       if (drag?.mode === 'draw') render(drag.preview);
+      if (!readOnly) for (const id of selection) {
+        const item = get(id);
+        if (item) outline(item);
+      }
       badges.clear();
       if (current.current.tool === '选择' || readOnly)
         for (const id of tree.children.keys()) {
@@ -449,6 +524,8 @@ export default function Board({
         if (shapes.get(id)?.tool === '主题' && sessionStorage.getItem('branch:' + id)) folded.add(id);
       });
       tree = branches(shapes.values(), folded, visible);
+      sortVisible();
+      if (query) findShapes(0, false);
       setBranchCount(
         tree.children.has(active) ? tree.descendants(active).length * (folded.has(active) ? -1 : 1) : 0,
       );
@@ -657,9 +734,8 @@ export default function Board({
       const all = Array.from(visible.values()).reverse(),
         t = 8 / scale;
       return (
-        all.find((s) => s.tool !== '连接' && contains(s, p, t)) ??
         all.find((s) => {
-          if (s.tool !== '连接') return false;
+          if (s.tool !== '连接') return contains(s, p, t);
           const pts = path(s, get);
           if (s.route === '分支' && pts.length === 4) {
             const tolerance = t;
@@ -680,6 +756,15 @@ export default function Board({
         })
       );
     }
+    el.oncontextmenu = e => {
+      if (readOnly) return;
+      const item = hit(world(e.offsetX, e.offsetY));
+      if (!item) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!selection.has(item.id)) select(item.id);
+      setLayerMenu({ x: e.clientX, y: e.clientY });
+    };
     el.onpointerdown = (e) => {
       if (e.button === 2) return;
       el.setPointerCapture(e.pointerId);
@@ -729,10 +814,9 @@ export default function Board({
       if (tool === '选择') {
         const old = shapes.get(active);
         if (selection.size === 1 && old && old.tool !== '连接') {
-          const h = handles(old, scale);
-          const near = (p: Point) => Math.hypot(p.x - start.x, p.y - start.y) < 12 / scale;
-          if (near(h.turn) || (old.tool !== '画笔' && near(h.resize))) {
-            drag = { start, old, preview: { ...old }, mode: near(h.turn) ? 'rotate' : 'resize' };
+          const handle = handleAt(old, scale, start);
+          if (handle) {
+            drag = { start, old, preview: { ...old }, ...handle };
             return;
           }
         }
@@ -794,7 +878,18 @@ export default function Board({
         schedule();
         return;
       }
-      if (!drag) return;
+      if (!drag) {
+        if (!readOnly && current.current.tool === '选择') {
+          const item = selection.size === 1 ? shapes.get(active) : undefined;
+          const handle = item && item.tool !== '连接' && handleAt(item, scale, world(e.offsetX, e.offsetY));
+          if (handle && handle.mode === 'resize') {
+            const degrees = (item?.angle ?? 0) + handle.corner.x * handle.corner.y * 45;
+            const cursors = ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'];
+            el.style.cursor = cursors[(Math.round(degrees / 45) % 4 + 4) % 4]!;
+          } else el.style.cursor = handle ? 'grab' : 'default';
+        }
+        return;
+      }
       const p = world(e.offsetX, e.offsetY),
         s = drag.preview,
         o = drag.old;
@@ -806,18 +901,7 @@ export default function Board({
         const a = (o.angle ?? 0) + angle(p) - angle(drag.start);
         s.angle = normalize(e.shiftKey ? Math.round(a / 15) * 15 : a);
       } else if (drag.mode === 'resize') {
-        const fixed = rotate(o, center(o), o.angle ?? 0),
-          q = rotate(p, fixed, -(o.angle ?? 0));
-        s.w = q.x - fixed.x;
-        s.h = q.y - fixed.y;
-        if (o.tool !== '箭头') {
-          s.w = Math.max(24, s.w);
-          s.h = Math.max(20, s.h);
-          if (o.tool === '图片' && !e.shiftKey) s.h = (s.w * o.h) / o.w;
-        }
-        const mid = rotate({ x: fixed.x + s.w / 2, y: fixed.y + s.h / 2 }, fixed, o.angle ?? 0);
-        s.x = mid.x - s.w / 2;
-        s.y = mid.y - s.h / 2;
+        Object.assign(s, resizeCorner(o, drag.corner, { x, y }, e.shiftKey));
       } else if (drag.mode === 'move') {
         s.x = o.x + x;
         s.y = o.y + y;
@@ -970,11 +1054,16 @@ export default function Board({
       space = false;
     };
     return () => {
+      if (unbind) unbind();
+      searchBoard.current = null;
       board.removeEventListener('keydown', selectAll);
       disposed = true;
       observer.disconnect();
       cancelAnimationFrame(frame);
       shapes.unobserve(changed);
+      layers.unobserve(layersChanged);
+      el.oncontextmenu = null;
+      reorder.current = null;
       refreshTheme.current = null;
       map.destroy();
       cache.destroy();
@@ -986,7 +1075,7 @@ export default function Board({
       el.ondblclick = el.onkeydown = el.onkeyup = el.onblur = el.ondragover = el.ondrop = el.onpaste = null;
       control.current = null;
     };
-  }, [doc, shapes, assets, readOnly, boardId]);
+  }, [doc, shapes, assets, readOnly, boardId, noteId, layers]);
   const editable = selected && !['画笔', '箭头', '图片'].includes(selected.tool);
   function saveText() {
     if (!editing || readOnly) return;
@@ -1010,6 +1099,33 @@ export default function Board({
   }
   return (
     <div className={styles.board}>
+      {!readOnly && (
+        <Menu opened={!!layerMenu} onClose={() => setLayerMenu(undefined)}
+          shadow="md" width={152} position="bottom-start" offset={0} zIndex={340}>
+          <Menu.Target>
+            <span style={{ position: 'fixed', left: layerMenu?.x, top: layerMenu?.y }} />
+          </Menu.Target>
+          <Menu.Dropdown>
+            <Menu.Label>{count > 1 ? '调整层级 · 已选 ' + count + ' 项' : '调整层级'}</Menu.Label>
+            {layerActions.map(action => (
+              <Menu.Item key={action} onClick={() => reorder.current?.(action)}>{action}</Menu.Item>
+            ))}
+          </Menu.Dropdown>
+        </Menu>
+      )}
+      {search && (
+        <Portal>
+          <Paper role="search" aria-label="画板查找" className={findStyles.panel} p="xs" withBorder shadow="md"
+            onKeyDown={event => {
+              if (event.key === 'Escape' && !event.nativeEvent.isComposing) searchBoard.current?.();
+            }}>
+            <div className={findStyles.row}>
+              <FindRow {...search} input={findInput} label="查找画板文字"
+                change={action => searchBoard.current?.(action)} close={() => searchBoard.current?.()} />
+            </div>
+          </Paper>
+        </Portal>
+      )}
       {!readOnly && (
         <div className={styles.toolbar} role="toolbar" aria-label="画板工具">
           <div className={styles.strip}>

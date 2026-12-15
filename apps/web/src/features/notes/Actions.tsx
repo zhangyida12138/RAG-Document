@@ -128,17 +128,17 @@ export function Actions({
   }, [endpoint, panel]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (!can('read') || e.altKey || !(e.metaKey || e.ctrlKey)) return;
-      const key = e.code?.match(/^Key([FHK])$/)?.[1]?.toLowerCase() ?? e.key.toLowerCase();
-      if (!['k', 'f', 'h'].includes(key) || (e.shiftKey && key !== 'f')) return;
+      if (e.isComposing || panel || !can('read') || e.altKey || !(e.metaKey || e.ctrlKey)) return;
+      const key = e.code?.match(/^Key([FH])$/)?.[1]?.toLowerCase() ?? e.key.toLowerCase();
+      const global = key === 'f' && e.shiftKey;
+      if (!global && (!doc.activeId || e.shiftKey || (key !== 'f' && (key !== 'h' || current?.board)))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
-      if (panel) return;
-      if (key === 'k' || e.shiftKey || !doc.activeId || current?.board) {
+      if (global) {
         spotlight.open();
       } else {
         spotlight.close();
-        openFind(doc.activeId, { replace: key === 'h' });
+        openFind(doc.activeId!, { replace: key === 'h' });
       }
     }
     window.addEventListener('keydown', key, { capture: true, passive: false });
@@ -158,7 +158,7 @@ export function Actions({
         <ActionIcon
           variant="subtle"
           color="gray"
-          title="全局搜索 (Ctrl + K / Ctrl + Shift + F)"
+          title="全局搜索 (Ctrl + Shift + F)"
           aria-label="全局搜索"
           onClick={spotlight.open}
         >
@@ -231,8 +231,8 @@ export function Actions({
             {!!doc.activeId && can('read') && (
               <>
                 <Menu.Label>当前文档</Menu.Label>
-                {!current?.board && <Menu.Item leftSection={<Search size={16} />}
-                  onClick={() => openFind(doc.activeId!, { replace: true })}>查找和替换</Menu.Item>}
+                <Menu.Item leftSection={<Search size={16} />}
+                  onClick={() => openFind(doc.activeId!, { replace: !current?.board })}>{current?.board ? '查找画板文字' : '查找和替换'}</Menu.Item>
                 {current && (current.canOrganize || current.mine) && !current.folder && (
                   <ArticleMenu item={current} refresh={doc.reloadList} />
                 )}

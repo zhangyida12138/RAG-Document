@@ -1,3 +1,4 @@
+import { orderedShapes } from './boardLayers.ts';
 import { useEffect, useRef, useState } from 'react';
 import { ActionIcon, Modal, useComputedColorScheme } from '@mantine/core';
 import { Maximize2, PenTool } from 'lucide-react';
@@ -13,6 +14,7 @@ export function BoardThumbnail({doc, mapKey, height, readOnly}: {
   const dark = useComputedColorScheme('light') === 'dark';
   const canvas = useRef<HTMLCanvasElement>(null);
   const [empty, setEmpty] = useState(true);
+  const layers = doc.getMap<string[]>('layers:' + mapKey);
   const shapes = doc.getMap<Shape>(mapKey);
   useEffect(() => {
     const el = canvas.current!;
@@ -29,9 +31,10 @@ export function BoardThumbnail({doc, mapKey, height, readOnly}: {
       const { scale, dx, dy } = fitBoard(shapes.values(), w, h);
       ctx.setTransform(scale * ratio, 0, 0, scale * ratio, dx * ratio, dy * ratio);
       ctx.lineWidth = 2;
-      for (const s of shapes.values()) if (s.tool === '连接') paintLink(ctx, s, (key) => shapes.get(key), false, dark);
-      for (const shape of shapes.values())
-        paint(ctx, shape, shape.tool === '图片' ? cache.get(shape.id) : undefined, dark);
+      for (const shape of orderedShapes(shapes.values(), layers.get('order'))) {
+        if (shape.tool === '连接') paintLink(ctx, shape, key => shapes.get(key), false, dark);
+        else paint(ctx, shape, shape.tool === '图片' ? cache.get(shape.id) : undefined, dark);
+      }
       setEmpty(!shapes.size);
     }
     const schedule = () => {
@@ -41,13 +44,15 @@ export function BoardThumbnail({doc, mapKey, height, readOnly}: {
     const resize = new ResizeObserver(schedule);
     resize.observe(el);
     shapes.observe(schedule);
+    layers.observe(schedule);
     return () => {
       cache.destroy();
       resize.disconnect();
       shapes.unobserve(schedule);
+      layers.unobserve(schedule);
       cancelAnimationFrame(frame);
     };
-  }, [shapes, doc, mapKey, dark]);
+  }, [shapes, layers, doc, mapKey, dark]);
   return (
     <>
         <canvas

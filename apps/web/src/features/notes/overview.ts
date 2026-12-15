@@ -47,9 +47,7 @@ export function overview(
     ink.setTransform(z, 0, 0, z, -left * z, -top * z);
     shapes.forEach((s) => {
       if (s.tool === '连接') paintLink(ink, s, (id) => shapes.get(id), false, theme.dark);
-    });
-    shapes.forEach((s) => {
-      if (s.tool !== '连接') paint(ink, s, s.tool === '图片' ? image(s.id) : undefined, theme.dark);
+      else paint(ink, s, s.tool === '图片' ? image(s.id) : undefined, theme.dark);
     });
   }
   function navigate(e: PointerEvent) {
