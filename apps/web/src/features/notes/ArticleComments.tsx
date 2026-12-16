@@ -69,8 +69,8 @@ export function ArticleComments({ noteId }: { noteId: string }) {
   }
 
   return (
-    <section aria-label="评论区">
-      <Stack gap="sm" mt="lg">
+    <section aria-label="评论区" style={{ marginTop: 56 }}>
+      <Stack gap="sm">
         <Text fw={600} size="md">评论区</Text>
         {replyTo && (
           <Group justify="space-between" gap="xs">

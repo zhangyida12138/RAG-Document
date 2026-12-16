@@ -502,8 +502,9 @@ export function BlockHandle({
       </button>
       <Menu
         trapFocus={false}
-      returnFocus={false}
-      opened={!!selected}
+        returnFocus={false}
+        clickOutsideEvents={['mousedown', 'touchstart']}
+        opened={!!selected}
       onChange={(v) => {
         if (!v) {
           close();

@@ -18,6 +18,9 @@ import { resizeView } from './tableResize.ts';
 import { TableTools } from './TableTools.tsx';
 import { CellSelection } from '@tiptap/pm/tables';
 import { copyBlocks, pasteBlocks } from './blockClipboard.ts';
+import { handleBlockCopy, shouldRestoreSelection } from './blockCopy.ts';
+import { readBoardPayloadFromHtml } from './blockCopyPayload.ts';
+import { pasteBoardSnapshot, readBoardSnapshot } from './boardSnapshot.ts';
 import { selectShortcut, blockKeys, layoutExtensions } from './layout.ts';
 import { BlockHandle } from './BlockHandle.tsx';
 import { useCan } from './permissions.ts';
@@ -48,7 +51,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import type { Doc } from 'yjs';
 import { Markdown } from '@tiptap/markdown';
 import { useCallback, useRef, useEffect, useState, useImperativeHandle, type Ref } from 'react';
-import { Plugin, AllSelection, TextSelection } from '@tiptap/pm/state';
+import { Plugin, AllSelection, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Button, Group } from '@mantine/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
@@ -240,7 +243,17 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
       editorProps: {
         handleKeyDown: blockKeys,
         transformCopied: copyBlocks,
-        handlePaste: (view, event, slice) => pasteReference(view, event) || pasteBlocks(view, event, slice),
+        handlePaste: (view, event, slice) => {
+          if (pasteReference(view, event)) return true;
+          if (doc && !readOnly) {
+            const snapshot = readBoardPayloadFromHtml(event.clipboardData?.getData('text/html') ?? '');
+            if (snapshot) {
+              event.preventDefault();
+              return pasteBoardSnapshot(view, doc, snapshot);
+            }
+          }
+          return pasteBlocks(view, event, slice);
+        },
         attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' },
       },
     },
@@ -248,6 +261,31 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
   );
   useEffect(() => {
     if (!editor) return;
+    function copyBlock(e: ClipboardEvent) {
+      if (!editor || editor.isDestroyed) return;
+      const { view } = editor;
+      if (!handleBlockCopy(view, e, (id) => (doc ? readBoardSnapshot(doc, id) : null))) return;
+      e.stopPropagation();
+      const at = view.state.selection.from;
+      const snapshot = view.state.doc;
+      setTimeout(() => {
+        if (view.isDestroyed || view.state.doc !== snapshot) return;
+        const after = view.state.selection;
+        if (
+          !shouldRestoreSelection({
+            before: true,
+            afterNode: after instanceof NodeSelection,
+            afterEmpty: after.empty,
+            docUnchanged: view.state.doc === snapshot,
+            focused: view.hasFocus(),
+          })
+        )
+          return;
+        if (snapshot.nodeAt(at)) {
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(snapshot, at)));
+        }
+      }, 0);
+    }
     function selectBody(e: KeyboardEvent) {
       if (
         !editor ||
@@ -264,9 +302,13 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
       view.dispatch(state.tr.setSelection(new AllSelection(state.doc)));
       view.focus();
     }
+    document.addEventListener('copy', copyBlock, true);
     document.addEventListener('keydown', selectBody);
-    return () => document.removeEventListener('keydown', selectBody);
-  }, [editor]);
+    return () => {
+      document.removeEventListener('copy', copyBlock, true);
+      document.removeEventListener('keydown', selectBody);
+    };
+  }, [editor, doc]);
 
   useImperativeHandle(
     startBody,

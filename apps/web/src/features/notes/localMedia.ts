@@ -3,12 +3,18 @@ import { Plugin, TextSelection, type Transaction } from '@tiptap/pm/state';
 import { MEDIA_LIMIT, mediaTypes, referenceId, type MediaRef } from '@ragdoc/contracts';
 import { postJson } from '../../api/http.ts';
 import { message } from '../../components/message.tsx';
+import { mediaAttrs } from './mediaHtml.ts';
 
 export const localMedia = Node.create({
   name: 'localMedia', group: 'inline', inline: true, atom: true, draggable: true,
   addAttributes: () => ({
     id: { default: '' }, kind: { default: 'image' }, name: { default: '' },
   }),
+  parseHTML: () => [
+    { tag: 'img', getAttrs: (element) => mediaAttrs(element, 'image') },
+    { tag: 'video', getAttrs: (element) => mediaAttrs(element, 'video') },
+    { tag: 'audio', getAttrs: (element) => mediaAttrs(element, 'audio') },
+  ],
   renderHTML({ node }) {
     const { id, kind, name } = node.attrs;
     if (!referenceId.test(id) || !Object.hasOwn(mediaTypes, kind)) return ['span', '媒体无效'];

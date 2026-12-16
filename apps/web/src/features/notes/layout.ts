@@ -1,4 +1,5 @@
 import { localMedia } from './localMedia.ts';
+import { imageAttrs, isInlineImageSrc } from './mediaHtml.ts';
 import { CellSelection, deleteRow, deleteColumn } from '@tiptap/pm/tables';
 import { TableKit } from '@tiptap/extension-table';
 import type { Transaction } from '@tiptap/pm/state';
@@ -97,12 +98,12 @@ export const layoutExtensions = [
   Node.create({
     name: 'image', inline: true, group: 'inline', atom: true,
     addAttributes: () => ({ src: { default: '' }, alt: { default: '' } }),
+    parseHTML: () => [{ tag: 'img', getAttrs: element => imageAttrs(element) }],
     parseMarkdown: token => ({ type: 'image', attrs: { src: token.href, alt: token.text ?? '' } }),
     renderMarkdown: node => '![' + String(node.attrs?.alt ?? '').replaceAll(']', '\\]') + '](' + node.attrs?.src + ')',
     renderHTML: ({ node }) => {
       const { src, alt } = node.attrs;
-      if (typeof src !== 'string' || !/^data:image\/webp;base64,UklGR[A-Za-z0-9+/]+=*$/.test(src))
-        return ['span', '图片无效'];
+      if (typeof src !== 'string' || !isInlineImageSrc(src)) return ['span', '图片无效'];
       return ['img', { src, alt: String(alt), style: 'max-width:100%;height:auto' }];
     },
   }),
