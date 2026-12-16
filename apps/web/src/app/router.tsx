@@ -5,6 +5,7 @@ import { Route, Routes } from 'react-router-dom';
 import { LoginPage } from '../features/auth/LoginPage.tsx';
 import { RequireAuth } from '../features/auth/session.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
+import { SharePage } from '../pages/SharePage.tsx';
 const TrashPage = lazy(() => import('../pages/TrashPage.tsx'));
 const LibraryPage = lazy(() => import('../pages/LibraryPage.tsx'));
 const AdminPage = lazy(() => import('../pages/AdminPage.tsx'));
@@ -22,6 +23,7 @@ export function AppRouter() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/share/:token" element={<RequireAuth><SharePage /></RequireAuth>} />
       <Route
         path="/"
         element={

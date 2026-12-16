@@ -32,6 +32,16 @@ export async function listNotes(): Promise<NoteSummary[]> {
   return body.notes;
 }
 
+export type ShareLinkResponse = { token: string; url: string; expiresAt: string; expiresInSeconds: number };
+/** POST /api/share：申请 10 分钟有效的临时只读链接。 */
+export async function createShareLink(noteId: string): Promise<ShareLinkResponse> {
+  return postJson<ShareLinkResponse>('/api/share', { noteId });
+}
+
+export function claimShare(token: string) {
+  return postJson<{ noteId: string; spaceId: string | null }>('/api/share/' + encodeURIComponent(token), {});
+}
+
 /** GET /api/notes/:id */
 export async function getNote(id: string, exporting = false): Promise<NoteRecord> {
   const body = await requestJson<NoteResponse>(

@@ -12,7 +12,7 @@
   },
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspace @ragdoc/server",
+    "test": "npm run test --workspaces --if-present",
     "dev": "npm run dev --workspace @ragdoc/server",
     "dev:web": "npm run dev --workspace @ragdoc/web",
     "build:web": "npm run build --workspace @ragdoc/web",

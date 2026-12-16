@@ -45,6 +45,7 @@ import {
   handleMoveNote,
   handleUpdateNote,
 } from './routes/notes.ts';
+import { handleIssueShareLink, handleClaimShare } from './routes/share.ts';
 import { safeEqual, verifyCsrfToken } from './security/csrf.ts';
 import { FixedWindowRateLimiter } from './security/rate-limit.ts';
 import { createStores } from './store/index.ts';
@@ -96,6 +97,8 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/notes/:id/media', handler: uploadMedia },
   { method: 'GET', pathname: '/api/media/:id', handler: readMedia },
   { method: 'POST', pathname: '/api/notes', handler: handleCreateNote },
+  { method: 'POST', pathname: '/api/share', handler: handleIssueShareLink },
+  { method: 'POST', pathname: '/api/share/:token', handler: handleClaimShare },
   { method: 'GET', pathname: '/api/notes/:id', handler: handleGetNote },
   { method: 'PATCH', pathname: '/api/notes/:id', handler: handleUpdateNote },
   // 中段静态段 + 单段参数：移动（同级重排 / 缩进）单独一条路径，避免和保存语义混在一起

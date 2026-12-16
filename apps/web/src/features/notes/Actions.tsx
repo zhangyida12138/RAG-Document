@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { settleChanges } from './live.ts';
 import { Spaces, type Space } from './Spaces.tsx';
-import { spaceId } from './api.ts';
+import { createShareLink, spaceId } from './api.ts';
 import { useEffect, useState } from 'react';
 import { Button, Group, Menu, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { openFind } from './findCommands.ts';
@@ -29,6 +29,7 @@ import '@mantine/spotlight/styles.css';
 import { requestJson, postJson } from '../../api/http.ts';
 import type { UseDocumentResult } from './useDocument.ts';
 import { ImportPanel } from './ImportPanel.tsx';
+import { COPY_LINK_WARNING, copyLinkAfterConfirm } from './copyLink.ts';
 
 type Data = {
   members?: { email: string; role: string }[];
@@ -36,7 +37,7 @@ type Data = {
 };
 type Panel =
   '字体管理' | '绑定手机号' |
-  '修改密码' | '管理空间成员' | '导入' | '导出' | '共享文档' | '会话与设备' | '移入回收站' | '链接已复制';
+  '修改密码' | '管理空间成员' | '导入' | '导出' | '共享文档' | '会话与设备' | '移入回收站';
 export function Actions({
   doc,
   spaces,
@@ -51,6 +52,7 @@ export function Actions({
   const [code, setCode] = useState('');
 
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [copyConfirmOpen, setCopyConfirmOpen] = useState(false);
   const [data, setData] = useState<Data>({});
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('reader');
@@ -236,18 +238,11 @@ export function Actions({
                 {current && (current.canOrganize || current.mine) && !current.folder && (
                   <ArticleMenu item={current} refresh={doc.reloadList} />
                 )}
-                {can('read') && (
+                {can('share') && current?.mine && (
                   <Menu.Item
                     leftSection={<Link2 size={16} />}
                     disabled={!doc.activeId}
-                    onClick={() =>
-                      navigator.clipboard
-                        .writeText(location.href)
-                        .then(() => setPanel('链接已复制'))
-                        .catch(() => {
-                          message.error('复制失败，请直接复制浏览器地址。');
-                        })
-                    }
+                    onClick={() => setCopyConfirmOpen(true)}
                   >
                     复制链接
                   </Menu.Item>
@@ -480,6 +475,42 @@ export function Actions({
               )}
             </Tabs>
           )}
+        </Stack>
+      </Modal>
+      <Modal
+        opened={copyConfirmOpen}
+        onClose={() => setCopyConfirmOpen(false)}
+        title="复制链接"
+        centered
+      >
+        <Stack>
+          <Text size="sm">{COPY_LINK_WARNING}</Text>
+          <Group justify="flex-end">
+            <Button variant="default" onClick={() => setCopyConfirmOpen(false)}>
+              取消
+            </Button>
+            <Button
+              onClick={() => {
+                setCopyConfirmOpen(false);
+                void copyLinkAfterConfirm({
+                  confirmed: true,
+                  createLink: async () => {
+                    if (!doc.activeId) throw new Error('当前没有打开的文档');
+                    return (await createShareLink(doc.activeId)).url;
+                  },
+                  writeText: (text) => navigator.clipboard.writeText(text),
+                  onCopied: () => {
+                    message.success('链接已复制');
+                  },
+                  onError: (err) => {
+                    message.error(err instanceof Error ? err.message : '复制链接失败，请稍后重试。');
+                  },
+                });
+              }}
+            >
+              确认复制
+            </Button>
+          </Group>
         </Stack>
       </Modal>
     </>

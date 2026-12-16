@@ -1,8 +1,8 @@
 import { Notification, Portal, Stack } from '@mantine/core';
-import { CircleAlert } from 'lucide-react';
+import { CircleAlert, CircleCheck } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 
-type Notice = { id: number; text: string };
+type Notice = { id: number; text: string; kind: 'error' | 'success' };
 let notices: Notice[] = [];
 let sequence = 0;
 const listeners = new Set<() => void>();
@@ -17,12 +17,18 @@ function publish(next: Notice[]) {
 function dismiss(id: number) {
   publish(notices.filter(item => item.id !== id));
 }
+function push(text: string, kind: Notice['kind']) {
+  if (!text) return;
+  const item: Notice = { id: ++sequence, text, kind };
+  publish([...notices.filter(n => n.text !== text).slice(-2), item]);
+}
 
 export const message = {
   error(text: string) {
-    if (!text) return;
-    const item = { id: ++sequence, text };
-    publish([...notices.filter(n => n.text !== text).slice(-2), item]);
+    push(text, 'error');
+  },
+  success(text: string) {
+    push(text, 'success');
   },
 };
 
@@ -38,10 +44,11 @@ function Toast({ item }: { item: Notice }) {
     const timer = window.setTimeout(() => dismiss(item.id), 5000);
     return () => clearTimeout(timer);
   }, [item.id]);
+  const success = item.kind === 'success';
   return (
-    <Notification role="alert" color="red" radius="md" withBorder
-      icon={<CircleAlert size={18} />} onClose={() => dismiss(item.id)}
-      closeButtonProps={{ 'aria-label': '关闭错误提示' }}
+    <Notification role={success ? 'status' : 'alert'} color={success ? 'green' : 'red'} radius="md" withBorder
+      icon={success ? <CircleCheck size={18} /> : <CircleAlert size={18} />} onClose={() => dismiss(item.id)}
+      closeButtonProps={{ 'aria-label': success ? '关闭提示' : '关闭错误提示' }}
       style={{ pointerEvents: 'auto', overflowWrap: 'anywhere', boxShadow: 'var(--mantine-shadow-md)' }}>
       {item.text}
     </Notification>
