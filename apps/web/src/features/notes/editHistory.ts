@@ -2,7 +2,8 @@ import type { EditorEvents } from '@tiptap/core';
 import type { Node } from '@tiptap/pm/model';
 import { ReplaceStep, Step } from '@tiptap/pm/transform';
 import type { EditorState } from '@tiptap/pm/state';
-import { ySyncPluginKey } from '@tiptap/y-tiptap';
+import type { UndoManager } from 'yjs';
+import { yUndoPluginKey, ySyncPluginKey } from '@tiptap/y-tiptap';
 
 export const limit = 100;
 export const restoreTag = 'localHistoryRestore';
@@ -45,6 +46,60 @@ function difference(before: Node, after: Node) {
   const step = new ReplaceStep(from, end.a + overlap, after.slice(from, end.b + overlap));
   if (!step.apply(before).doc?.eq(after)) return;
   return step;
+}
+
+export const blockDelay = 10_000;
+
+// 在视图向 Yjs 写入之前划分撤销边界。以文本块起点区分嵌套列表、表格单元格等。
+export function blockHistory(state: EditorState) {
+  const undo: UndoManager | undefined = yUndoPluginKey.getState(state)?.undoManager;
+  if (undo) undo.captureTimeout = blockDelay;
+  let group: { start: number; base: Node; last: Node; time: number; token: string } | undefined;
+  function reset() {
+    group = undefined;
+    undo?.stopCapturing();
+  }
+  function before({ transaction: tr, nextState }: EditorEvents['beforeTransaction']) {
+    const pos = nextState.selection.$from;
+    if (!tr.docChanged) {
+      if (group && pos.start() !== group.start) reset();
+      return;
+    }
+    const step = tr.steps[0];
+    if (tr.getMeta(ySyncPluginKey) || tr.getMeta(restoreTag) || tr.getMeta('paste') ||
+        tr.getMeta('uiEvent') || tr.steps.length !== 1 || !(step instanceof ReplaceStep) ||
+        !pos.parent.isTextblock || tr.getMeta('addToHistory') === false) {
+      reset();
+      return;
+    }
+    const from = tr.before.resolve(step.from);
+    const inline = from.parent.isTextblock && from.sameParent(tr.before.resolve(step.to)) &&
+      !step.slice.openStart && !step.slice.openEnd && (!step.slice.size || step.slice.content.firstChild?.isText);
+    // 回车和新段落的后续输入一起撤销，上一段保留。
+    const split = step.from === step.to && step.slice.openStart > 0 && pos.start() > from.start();
+    if (!inline && !split) { reset(); return; }
+    const now = Date.now();
+    if (!group || split || group.start !== pos.start() || group.last !== tr.before ||
+        now - group.time >= blockDelay) {
+      reset();
+      group = { start: pos.start(), base: tr.before, last: nextState.doc, time: now, token: crypto.randomUUID() };
+    } else {
+      group.last = nextState.doc;
+      group.time = now;
+    }
+  }
+  function capture(scope: string, event: EditorEvents['transaction']) {
+    if (!event.transaction.docChanged || !group) return recordEdit(scope, event);
+    const { base, last, token } = group;
+    const step = difference(base, last);
+    if (!step && !base.eq(last)) { reset(); return recordEdit(scope, event); }
+    return {
+      scope, token, time: group.time, label: '编辑内容块',
+      before: fingerprint(base), after: fingerprint(last),
+      forward: step ? [step.toJSON()] : [], inverse: step ? [step.invert(base).toJSON()] : [],
+    };
+  }
+  return { before, capture, reset };
 }
 
 export function recordEdit(scope: string, event: EditorEvents['transaction']): Edit | undefined {
@@ -129,31 +184,39 @@ async function writeBatch(scope: string, edits: Edit[]) {
     const store = tx.objectStore('edits');
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error);
-    for (const edit of edits) {
-      const add = store.add(edit);
-      // 刷新前的事务可能已提交，重放尾部时按操作 ID 去重。
-      add.onerror = event => {
-        if (add.error?.name === 'ConstraintError') event.preventDefault();
+    // 同一块只保留最新的正反向差量。按 token 更新，刷新重放也不会新增重复记录。
+    const latest = new Map(edits.map(edit => [edit.token, edit]));
+    let remaining = latest.size;
+    for (const edit of latest.values()) {
+      const key = store.index('token').getKey(edit.token);
+      key.onsuccess = () => {
+        if (edit.before === edit.after) {
+          if (key.result !== undefined) store.delete(key.result);
+        } else if (key.result === undefined) store.add(edit);
+        else store.put(edit, key.result);
+        if (--remaining === 0) trim();
       };
     }
-    // 同一读写事务内仅扫描索引键，多标签页也共用 100 条上限。
-    const keys = store.index('scope').openKeyCursor(scope, 'prev');
-    let first = true;
-    keys.onsuccess = () => {
-      const cursor = keys.result;
-      if (!cursor) return;
-      if (first) {
-        first = false;
-        cursor.advance(limit);
-      } else {
-        store.delete(cursor.primaryKey);
-        cursor.continue();
-      }
-    };
+    function trim() {
+      // 同一读写事务内仅扫描索引键，多标签页也共用 100 条上限。
+      const keys = store.index('scope').openKeyCursor(scope, 'prev');
+      let first = true;
+      keys.onsuccess = () => {
+        const cursor = keys.result;
+        if (!cursor) return;
+        if (first) {
+          first = false;
+          cursor.advance(limit);
+        } else {
+          store.delete(cursor.primaryKey);
+          cursor.continue();
+        }
+      };
+    }
   });
 }
 
-type Queue = { pending: Edit[]; writing?: Promise<void> };
+type Queue = { pending: Edit[]; inFlight: number; writing?: Promise<void> };
 const queues = new Map<string, Queue>();
 const tailKey = (scope: string) => 'ragdoc.history.pending:' + scope;
 
@@ -169,13 +232,17 @@ window.addEventListener('pagehide', () => {
 async function drain(scope: string, queue: Queue) {
   try {
     while (queue.pending.length) {
+      // 短窗口内只写每个块的最终差量，pagehide 仍能同步读取待写内容。
+      await new Promise(resolve => setTimeout(resolve, 180));
       const batch = queue.pending.slice();
+      queue.inFlight = batch.length;
       await writeBatch(scope, batch.slice(-limit));
       queue.pending.splice(0, batch.length);
     }
     queues.delete(scope);
     sessionStorage.removeItem(tailKey(scope));
   } finally {
+    queue.inFlight = 0;
     queue.writing = undefined;
   }
 }
@@ -185,10 +252,14 @@ export function append(scope: string, edit?: Edit) {
   if (!queue) {
     const tail = sessionStorage.getItem(tailKey(scope));
     if (!tail && !edit) return Promise.resolve();
-    queue = { pending: tail ? JSON.parse(tail) : [] };
+    queue = { inFlight: 0, pending: tail ? JSON.parse(tail) : [] };
     queues.set(scope, queue);
   }
-  if (edit) queue.pending.push(edit);
+  if (edit) {
+    const last = queue.pending.length - 1;
+    if (last >= queue.inFlight && queue.pending[last]?.token === edit.token) queue.pending[last] = edit;
+    else queue.pending.push(edit);
+  }
   if (!queue.writing && queue.pending.length > limit) queue.pending.splice(0, queue.pending.length - limit);
   return queue.writing ??= drain(scope, queue);
 }

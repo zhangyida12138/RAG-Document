@@ -5,7 +5,7 @@ import type { Node } from '@tiptap/pm/model';
 import { SegmentedControl, ActionIcon, Alert, Button, Group, Modal, Portal, ScrollArea, Stack, Text } from '@mantine/core';
 import { History } from 'lucide-react';
 import { useSession } from '../auth/session.tsx';
-import { append, fingerprint, limit, paths, readEdits, recordEdit, replay, type Edit } from './editHistory.ts';
+import { append, blockHistory, fingerprint, limit, paths, readEdits, replay, type Edit } from './editHistory.ts';
 
 type Review = { base: Node; edits: Edit[]; available: number; forward: boolean };
 
@@ -27,15 +27,25 @@ export function EditHistory({ editor, noteId, markdown = false, readOnly, shared
     let alive = true;
     function fail() { if (alive) setFailed(true); }
     try { void append(scope).catch(fail); } catch { fail(); }
+    const blocks = blockHistory(editor.state);
     function capture(event: EditorEvents['transaction']) {
       if (!editor.isEditable || editor.isDestroyed) return;
       try {
-        const edit = recordEdit(scope, event);
+        const edit = blocks.capture(scope, event);
         if (edit) void append(scope, edit).catch(fail);
       } catch { fail(); }
     }
+    editor.on('beforeTransaction', blocks.before);
+    editor.on('blur', blocks.reset);
+    window.addEventListener('offline', blocks.reset);
     editor.on('transaction', capture);
-    return () => { alive = false; editor.off('transaction', capture); };
+    return () => {
+      alive = false;
+      editor.off('beforeTransaction', blocks.before);
+      editor.off('blur', blocks.reset);
+      window.removeEventListener('offline', blocks.reset);
+      editor.off('transaction', capture);
+    };
   }, [editor, scope, readOnly]);
 
   async function show(local = false) {
@@ -94,7 +104,7 @@ export function EditHistory({ editor, noteId, markdown = false, readOnly, shared
           <SharedHistory editor={editor} noteId={noteId} writable={!readOnly} close={() => setOpen(false)} />
         ) : (
         <Stack gap="sm">
-          <Text size="sm" c="dimmed">仅保存在此浏览器，最多记录最近 {limit} 次正文操作。恢复后将同步到当前文档。</Text>
+          <Text size="sm" c="dimmed">同一内容块的连续输入合并为一条，本浏览器保留最近 {limit} 条记录。恢复后将同步到当前文档。</Text>
           {failed && <Alert color="orange">本地缓存不可用或记录不完整，请检查浏览器存储空间和权限。</Alert>}
           {problem && <Alert color="orange">{problem}</Alert>}
           {review?.forward && <Alert>当前正文与本地历史的较早状态一致。可预览并重新应用后续操作。</Alert>}

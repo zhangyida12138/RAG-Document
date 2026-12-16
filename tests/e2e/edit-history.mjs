@@ -64,13 +64,36 @@ try {
   await page.reload();
   await body.getByText('原文'+'a'.repeat(105),{exact:true}).waitFor();
   await history.click();
-  await dialog.getByText(/回退 100 步/).waitFor();
-  assert.equal(await dialog.getByText(/回退 .* 步/).count(),100);
+  await dialog.getByText(/回退 1 步/).waitFor();
+  assert.equal(await dialog.getByText(/回退 .* 步/).count(),1);
   await page.keyboard.press('Escape');
-  await restore(100,'原文aaaaa');
+  await restore(1,'原文');
   await page.reload();
-  await body.getByText('原文aaaaa',{exact:true}).waitFor();
+  await body.getByText('原文',{exact:true}).waitFor();
   await restore(1, '原文'+'a'.repeat(105));
+  await body.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('first');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second');
+  await page.waitForTimeout(700);
+  await page.keyboard.type('more');
+  await page.keyboard.press('Control+z');
+  assert.equal(await body.textContent(),'原文'+'a'.repeat(105)+'first');
+  await page.keyboard.press('Control+z');
+  assert.equal(await body.textContent(),'原文'+'a'.repeat(105));
+  await page.keyboard.press('Control+Shift+z');
+  await page.keyboard.press('Control+Shift+z');
+  assert.equal(await body.textContent(),'原文'+'a'.repeat(105)+'firstsecondmore');
+  for (let i = 0; i < 102; i++) {
+    await page.keyboard.press('Enter');
+    await page.keyboard.insertText('段落' + i);
+  }
+  await saved.waitFor();
+  await history.click();
+  await dialog.getByText(/回退 100 步/).waitFor();
+  assert.equal(await dialog.getByText(/回退 .* 步/).count(), 100);
+  await page.keyboard.press('Escape');
   const md = await stores.notes.createNote({
     ownerId: ids[0], title: 'Markdown 历史', content: 'ragdoc:markdown:1\n# 标题', createdAt: new Date(),
   });
@@ -116,6 +139,17 @@ try {
   await dialog.getByRole('button',{name:'确认恢复'}).click();
   await dialog.getByText(/正文已经变化/).waitFor();
   assert.ok((await source.textContent()).includes('另一端'));
+  await page.keyboard.press('Escape');
+  await source.click();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.type('local');
+  await other.getByText(/local/).waitFor();
+  await peer.keyboard.press('Control+End');
+  await peer.keyboard.insertText('协作内容');
+  await source.getByText(/协作内容/).waitFor();
+  await page.keyboard.press('Control+z');
+  assert.equal(await source.textContent(), '# 标题另一端协作内容');
+  await other.getByText('# 标题另一端协作内容', {exact:true}).waitFor();
   await peer.close();
   assert.deepEqual(errors, []);
   console.log('Offline edit history, 100-operation limit, reload, rollback and Markdown OK');

@@ -36,6 +36,7 @@ type Item = {
   published: boolean;
   visible: boolean;
   mine: boolean;
+  received: boolean;
 };
 type Data = AccessPolicy & { items: Item[] };
 export default function LibraryPage() {
@@ -228,7 +229,7 @@ export default function LibraryPage() {
                       </Menu.Target>
                       <Menu.Dropdown>
                         {!n.folder && <ArticleMenu item={n} refresh={() => setRefresh(v => v + 1)} />}
-                        {can('rename') && (
+                        {!n.received && can('rename') && (
                           <Menu.Item
                             onClick={() => {
                               setName(n.name);
@@ -248,7 +249,7 @@ export default function LibraryPage() {
                             </Menu.Item>
                           </>
                         )}
-                        {can('archive') && (
+                        {!n.received && can('archive') && (
                           <Menu.Item color="red" onClick={() => setDialog({ item: n, op: 'archive' })}>
                             移入回收站
                           </Menu.Item>

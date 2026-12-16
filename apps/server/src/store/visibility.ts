@@ -15,11 +15,13 @@ export const audienceJoins = `
  LEFT JOIN publications pub${i} ON pub${i}.node_id=k${i}.id AND k${i}.note_id IS NULL`,
    )
    .join('\n')}`;
+export const canOrganize = `(pub.author_id=v.id OR k.owner_id=v.id OR m.user_id IS NOT NULL)`;
 export const canManage = `(pub.author_id=v.id AND (k.owner_id=v.id OR sm.access_role='editor'))`;
+export const published = `(pub.published=1 AND pub.visible=1
+ ${levels.map(i => `AND (pub${i}.node_id IS NULL OR pub${i}.author_id=v.id OR (pub${i}.published=1 AND pub${i}.visible=1))`).join('\n')})`;
 export const canRead = `(
- (k.owner_id=v.id OR sm.user_id IS NOT NULL OR (k.space_id IS NULL AND m.user_id IS NOT NULL))
- AND (pub.author_id=v.id OR (pub.published=1 AND pub.visible=1
- ${levels.map((i) => `AND (pub${i}.node_id IS NULL OR pub${i}.author_id=v.id OR (pub${i}.published=1 AND pub${i}.visible=1))`).join('\n')})))`;
+ (k.owner_id=v.id OR sm.user_id IS NOT NULL OR (k.space_id IS NULL AND m.user_id IS NOT NULL) OR m.access_role='reader')
+ AND (pub.author_id=v.id OR ${published}))`;
 export const role = `IF(k.owner_id=v.id,'owner',COALESCE(sm.access_role,m.access_role))`;
 export async function checkNode(db: PoolConnection, id: string, user: string) {
   const [rows] = await db.execute<RowDataPacket[]>(

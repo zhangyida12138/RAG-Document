@@ -4,7 +4,7 @@ import type { NoteSummary } from '@ragdoc/contracts';
 import { postJson } from '../../api/http.ts';
 import { message } from '../../components/message.tsx';
 
-type Article = Pick<NoteSummary, 'id' | 'organization'>;
+type Article = Pick<NoteSummary, 'id' | 'organization' | 'mine'> & { received?: boolean };
 
 export function ArticleMenu({ item, refresh }: { item: Article; refresh: () => void }) {
   const pinned = item.organization === 'pinned';
@@ -30,7 +30,9 @@ export function ArticleMenu({ item, refresh }: { item: Article; refresh: () => v
       )}
       <Menu.Item leftSection={filed ? <ArchiveRestore size={15} /> : <Archive size={15} />}
         onClick={() => change(filed ? 'normal' : 'filed')}>
-        {filed ? '取消归档' : '归档'}
+        {(item.received ?? item.mine === false)
+          ? (filed ? '恢复到列表' : '从列表移除')
+          : (filed ? '取消归档' : '归档')}
       </Menu.Item>
     </>
   );

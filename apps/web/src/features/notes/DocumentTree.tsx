@@ -405,7 +405,7 @@ export function DocumentTree({
             }}>
               {rows.map((row, index) => {
                 const item = row.note;
-                const personal = !item.folder && (item.canOrganize || item.mine);
+                const personal = !item.folder && Boolean(item.canOrganize || item.mine);
                 const writable =
                   (can('create') || can('folders') || can('rename') || can('archive')) &&
                   !readOnly &&

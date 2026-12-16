@@ -3,7 +3,7 @@ import { readJsonBody, sendJson } from '../http/json.ts';
 import { errors } from '../http/errors.ts';
 import { requireSession } from './auth.ts';
 import { policy, check } from '../security/access.ts';
-import { canManage, audienceJoins, canRead } from '../store/visibility.ts';
+import { canManage, canOrganize, audienceJoins, canRead } from '../store/visibility.ts';
 import type { RowDataPacket } from 'mysql2/promise';
 
 export async function library(ctx: RequestContext) {
@@ -26,7 +26,7 @@ export async function library(ctx: RequestContext) {
         const [rows] = await conn.execute<RowDataPacket[]>(
           `SELECT k.id FROM knowledge_nodes k JOIN users v ON v.id=?
            JOIN notes n ON n.id=k.note_id ${audienceJoins}
-           WHERE k.id=? AND (pub.author_id=v.id OR k.owner_id=v.id) AND ${canRead}
+           WHERE k.id=? AND ${canOrganize} AND ${canRead}
            AND k.archived_at IS NULL AND n.archived_at IS NULL FOR UPDATE`, [user.id, id]);
         if (!rows.length) throw errors.notFound('文章');
         if (organization === 'normal') {
@@ -77,16 +77,21 @@ export async function library(ctx: RequestContext) {
     }
     return sendJson(ctx.res, 200, { ok: true });
   }
-  const [items] = await db.execute(
-    `SELECT k.id,k.name,k.space_id AS spaceId,k.parent_id AS parentId, s.name AS space,org.state AS organization,
+  const [items] = await db.execute<RowDataPacket[]>(
+    `SELECT k.id,k.name,IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.space_id,NULL) AS spaceId,
+   IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,
+   IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,s.name,NULL) AS space,
+   (pub.author_id<>v.id AND k.owner_id<>v.id) AS received,org.state AS organization,
    k.note_id IS NULL AS folder,n.content='ragdoc:canvas:1' AS board,n.title,pub.published,pub.visible,${canManage} AS mine
    FROM knowledge_nodes k JOIN users v ON v.id=? LEFT JOIN spaces s ON s.id=k.space_id LEFT JOIN notes n ON n.id=k.note_id
    ${audienceJoins}
    LEFT JOIN article_organization org ON org.node_id=k.id AND org.user_id=v.id
-   WHERE (pub.author_id=v.id OR k.owner_id=v.id) AND ${canRead}
+   WHERE ${canOrganize} AND ${canRead}
    AND k.archived_at IS NULL AND n.archived_at IS NULL
    ORDER BY (org.state='pinned') DESC,org.changed_at DESC,COALESCE(n.updated_at,k.created_at) DESC,k.id`,
     [user.id],
   );
-  sendJson(ctx.res, 200, { items, ...access });
+  sendJson(ctx.res, 200, { items: items.map(row => ({
+    ...row, mine: Boolean(row.mine), received: Boolean(row.received),
+  })), ...access });
 }
