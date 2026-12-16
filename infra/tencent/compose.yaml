@@ -1,0 +1,60 @@
+name: ragdoc-prod
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ragdoc
+      MYSQL_USER: ragdoc
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?missing}
+      MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+    volumes:
+      - db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -uragdoc ragdoc -e "SELECT 1"']
+      interval: 5s
+      timeout: 5s
+      retries: 40
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/tencent/Dockerfile
+      target: api
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: mysql://ragdoc:${MYSQL_PASSWORD:?missing}@mysql:3306/ragdoc
+      SESSION_SECRET: ${SESSION_SECRET:?missing}
+      CSRF_SECRET: ${CSRF_SECRET:?missing}
+      ALLOWED_ORIGINS: https://${DOMAIN:?missing}
+      AUTH_PUBLIC_ORIGIN: https://${DOMAIN:?missing}
+      COOKIE_SECURE: "true"
+      TRUST_PROXY: "true"
+      ADMIN_USER_ID: ${ADMIN_USER_ID:-}
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))"]
+      interval: 10s
+      retries: 12
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/tencent/Dockerfile
+      target: web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN:?missing}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - certs:/data
+volumes:
+  db:
+  certs:
