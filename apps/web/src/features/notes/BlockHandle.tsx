@@ -1,10 +1,12 @@
+import type { MediaKind } from '@ragdoc/contracts';
 import { commentOn } from './Comments.tsx';
 import type { Editor } from '@tiptap/react';
 import { Menu } from '@mantine/core';
 import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useEffect, useRef, useState } from 'react';
-import { GripVertical, Minus } from 'lucide-react';
+import { GripVertical, Minus, Plus } from 'lucide-react';
 import { indent, unwrapLastColumn } from './layout.ts';
+import { applyCommand, blockCommands, useBlockPicker } from './Slash.tsx';
 import styles from './BlockEditor.module.css';
 
 type Side = 'before' | 'after' | 'left' | 'right';
@@ -68,10 +70,36 @@ function move(editor: Editor, id: string, to: string, side: Side) {
   }
   view.dispatch(tr);
 }
-export function BlockHandle({ editor }: { editor: Editor }) {
+export function BlockHandle({
+  editor,
+  boards,
+  openReference,
+  pick,
+}: {
+  editor: Editor;
+  boards: boolean;
+  openReference: () => void;
+  pick: (kind: MediaKind) => void;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
+  const plusRef = useRef<HTMLButtonElement>(null);
+  const target = useRef('');
   const [selected, select] = useState('');
   const opened = useRef(false);
+  const picker = useBlockPicker((item) => {
+    const id = target.current;
+    if (!id) return;
+    const pos = position(editor, id);
+    const node = pos < 0 ? null : editor.state.doc.nodeAt(pos);
+    if (!node) return;
+    const after = pos + node.nodeSize;
+    editor.chain().focus().insertContentAt(after, { type: 'paragraph' }).run();
+    if (editor.state.doc.nodeAt(after)?.type.name === 'paragraph')
+      editor.chain().focus().setTextSelection(after + 1).run();
+    applyCommand(editor.chain().focus(), item, openReference, pick);
+  });
+  const picking = useRef(false);
+  picking.current = picker.isOpen;
   const clicked = useRef('');
   function close() {
     opened.current = false;
@@ -119,6 +147,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
 
   useEffect(() => {
     const grip = ref.current!,
+      plus = plusRef.current!,
       host = grip.parentElement!;
     const root = host.querySelector<HTMLElement>('.tiptap');
     if (!root) return;
@@ -239,6 +268,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       drag = undefined;
       active = undefined;
       grip.hidden = true;
+      plus.hidden = true;
       document.body.style.removeProperty('user-select');
     }
     function block(el: Element | null) {
@@ -262,9 +292,17 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       const rect = item.getBoundingClientRect(),
         base = host.getBoundingClientRect();
       active = item;
+      target.current = idOf(item) ?? '';
+      const top = gripCenter(item, rect) - base.top - grip.offsetHeight / 2;
+      const min = 2 - base.left;
+      const space = rect.left - base.left;
+      const gripLeft = Math.max(min, space - 30);
       grip.hidden = false;
-      grip.style.top = gripCenter(item, rect) - base.top - grip.offsetHeight / 2 + 'px';
-      grip.style.left = Math.max(2 - base.left, rect.left - base.left - 30) + 'px';
+      grip.style.top = top + 'px';
+      grip.style.left = gripLeft + 'px';
+      plus.hidden = false;
+      plus.style.top = top + 'px';
+      plus.style.left = (space - 60 >= min ? gripLeft - 30 : gripLeft + 30) + 'px';
     }
     function down(e: PointerEvent) {
       if (!active || e.button !== 0) return;
@@ -365,7 +403,16 @@ export function BlockHandle({ editor }: { editor: Editor }) {
     function leave() {
       pin();
       hideTimer = window.setTimeout(() => {
-        if (!drag && !opened.current && !grip.matches(':hover,:focus-visible')) grip.hidden = true;
+        if (
+          !drag &&
+          !opened.current &&
+          !picking.current &&
+          !grip.matches(':hover,:focus-visible') &&
+          !plus.matches(':hover,:focus-visible')
+        ) {
+          grip.hidden = true;
+          plus.hidden = true;
+        }
       }, 350);
     }
     function focusBlock() {
@@ -416,6 +463,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
     grip.addEventListener('pointerup', up);
     grip.addEventListener('pointercancel', stop);
     grip.addEventListener('keydown', keys);
+    plus.addEventListener('pointerenter', pin);
     return () => {
       host.removeEventListener('pointermove', hover);
       host.removeEventListener('pointerleave', leave);
@@ -427,6 +475,7 @@ export function BlockHandle({ editor }: { editor: Editor }) {
       editor.off('selectionUpdate', dismissMenu);
       editor.off('update', invalidate);
       grip.removeEventListener('pointerenter', pin);
+      plus.removeEventListener('pointerenter', pin);
       window.removeEventListener('blur', cancelDrag);
       pin();
       editor.off('selectionUpdate', focusBlock);
@@ -437,8 +486,22 @@ export function BlockHandle({ editor }: { editor: Editor }) {
     };
   }, [editor]);
   return (
-    <Menu
-      trapFocus={false}
+    <>
+      <button
+        ref={plusRef}
+        hidden
+        type="button"
+        aria-label="在下方插入内容块"
+        title="在下方插入内容块"
+        className={styles.addBlock}
+        onClick={() => {
+          if (target.current) picker.open(plusRef.current!, blockCommands(editor, boards));
+        }}
+      >
+        <Plus size={16} />
+      </button>
+      <Menu
+        trapFocus={false}
       returnFocus={false}
       opened={!!selected}
       onChange={(v) => {
@@ -481,6 +544,8 @@ export function BlockHandle({ editor }: { editor: Editor }) {
         <Menu.Item onClick={() => adjust(editor, selected, -1)}>减少缩进</Menu.Item>
         {inColumns && <Menu.Item onClick={singleColumn}>合并为单栏</Menu.Item>}
       </Menu.Dropdown>
-    </Menu>
+      </Menu>
+      {picker.panel}
+    </>
   );
 }

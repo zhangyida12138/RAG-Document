@@ -1,9 +1,9 @@
 import type { MediaKind } from '@ragdoc/contracts';
-import { Extension, type ChainedCommands } from '@tiptap/core';
+import { Extension, type ChainedCommands, type Editor } from '@tiptap/core';
 import { shift, size } from '@floating-ui/dom';
 import { isChangeOrigin } from '@tiptap/extension-collaboration';
 import { Suggestion, exitSuggestion, type SuggestionProps } from '@tiptap/suggestion';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { UnstyledButton } from '@mantine/core';
 import {
@@ -28,8 +28,9 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import styles from './BlockEditor.module.css';
+import { placeMenu } from './menuPlacement.ts';
 
-type Item = {
+export type Item = {
   media?: MediaKind;
   name: string;
   icon: LucideIcon;
@@ -140,6 +141,55 @@ function matches(item: Item, raw: string) {
   if (query === '--') return item.icon === Minus;
   return item.name.includes(query) || item.keywords.split(' ').some((word) => word.includes(query));
 }
+export function blockCommands(editor: Editor, boards: boolean) {
+  return options.filter(
+    (item) =>
+      (item.icon !== Table2 || !editor.isActive('table')) &&
+      (item.icon !== PenTool || (boards && editor.schema.nodes.inlineBoard)),
+  );
+}
+
+export function applyCommand(
+  chain: ChainedCommands,
+  item: Item,
+  openReference: () => void,
+  pick: (kind: MediaKind) => void,
+) {
+  if (!item.apply(chain).run()) return;
+  if (item.icon === Files) openReference();
+  if (item.media) pick(item.media);
+}
+
+function CommandMenu({
+  items,
+  index,
+  choose,
+}: {
+  items: Item[];
+  index: number;
+  choose: (item: Item) => void;
+}) {
+  return (
+    <div className={styles.menu} role="listbox" aria-label="块命令">
+      {items.length === 0 && <div className={styles.empty}>没有匹配的命令</div>}
+      {items.map(({ name, icon: Icon, hint }, i) => (
+        <UnstyledButton
+          key={name}
+          role="option"
+          aria-selected={i === index}
+          className={styles.option}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => choose(items[i]!)}
+        >
+          <Icon size={17} />
+          {name}
+          <small>{hint}</small>
+        </UnstyledButton>
+      ))}
+    </div>
+  );
+}
+
 type Popup = { host: HTMLElement; items: Item[]; index: number; choose: (item: Item) => void };
 export function useSlash(boards: boolean, openReference: () => void, pick: (kind: MediaKind) => void) {
   const [popup, setPopup] = useState<Popup | null>(null);
@@ -181,17 +231,10 @@ export function useSlash(boards: boolean, openReference: () => void, pick: (kind
               },
               shouldShow: ({ transaction }) => !isChangeOrigin(transaction),
               items: ({ query }) =>
-                options.filter(
-                  (item) =>
-                    (item.icon !== Table2 || !editor.isActive('table')) &&
-                    (item.icon !== PenTool || (boards && editor.schema.nodes.inlineBoard)) &&
-                    matches(item, query),
-                ),
+                blockCommands(editor, boards).filter((item) => matches(item, query)),
               command: ({ editor, range, props }) => {
                 const chain = editor.chain().focus().deleteRange(range);
-                if (!props.apply(chain).run()) return;
-                if (props.icon === Files) openReference();
-                if (props.media) pick(props.media);
+                applyCommand(chain, props, openReference, pick);
               },
               render: () => {
                 let active: Popup | null = null;
@@ -262,24 +305,165 @@ export function useSlash(boards: boolean, openReference: () => void, pick: (kind
   const panel =
     popup &&
     createPortal(
-      <div className={styles.menu} role="listbox" aria-label="块命令">
-        {popup.items.length === 0 && <div className={styles.empty}>没有匹配的命令</div>}
-        {popup.items.map(({ name, icon: Icon, hint }, i) => (
-          <UnstyledButton
-            key={name}
-            role="option"
-            aria-selected={i === popup.index}
-            className={styles.option}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => popup.choose(popup.items[i]!)}
-          >
-            <Icon size={17} />
-            {name}
-            <small>{hint}</small>
-          </UnstyledButton>
-        ))}
-      </div>,
+      <CommandMenu items={popup.items} index={popup.index} choose={popup.choose} />,
       popup.host,
     );
   return { slash, panel };
+}
+
+type Picker = {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  items: Item[];
+  index: number;
+  ready: boolean;
+};
+
+export function useBlockPicker(onPick: (item: Item) => void) {
+  const [picker, setPicker] = useState<Picker | null>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const anchorRef = useRef<HTMLElement | null>(null);
+  const desiredRef = useRef(0);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+
+  const open = useCallback((anchor: HTMLElement, items: Item[]) => {
+    const rect = anchor.getBoundingClientRect();
+    const width = Math.min(264, Math.max(160, window.innerWidth - 16));
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    anchorRef.current = anchor;
+    desiredRef.current = 0;
+    // 先隐藏渲染量取菜单自然高度，再由 layout effect 决定向下还是向上展开
+    setPicker({ left, top: Math.max(8, rect.bottom + 4), width, height: 0, items, index: 0, ready: false });
+  }, []);
+  const close = useCallback(() => {
+    anchorRef.current = null;
+    setPicker(null);
+  }, []);
+
+  const place = useCallback((desired: number) => {
+    const anchor = anchorRef.current;
+    if (!anchor || !anchor.isConnected) return false;
+    const rect = anchor.getBoundingClientRect();
+    if (rect.bottom <= 0 || rect.top >= window.innerHeight) return false;
+    const next = placeMenu(rect, desired, window.innerWidth, window.innerHeight);
+    setPicker((prev) => {
+      if (!prev) return prev;
+      if (
+        prev.ready &&
+        prev.left === next.left &&
+        prev.top === next.top &&
+        prev.width === next.width &&
+        prev.height === next.height
+      )
+        return prev;
+      return { ...prev, left: next.left, top: next.top, width: next.width, height: next.height, ready: true };
+    });
+    return true;
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!picker || picker.ready) return;
+    const menu = panelRef.current?.querySelector<HTMLElement>('[role=listbox]');
+    desiredRef.current = menu ? menu.getBoundingClientRect().height : 0;
+    if (!place(desiredRef.current)) {
+      anchorRef.current = null;
+      setPicker(null);
+    }
+  }, [picker, place]);
+
+  const isOpen = !!picker;
+  useEffect(() => {
+    if (!isOpen) return;
+    const reposition = () => {
+      if (!place(desiredRef.current)) {
+        anchorRef.current = null;
+        setPicker(null);
+      }
+    };
+    window.addEventListener('scroll', reposition, true);
+    window.addEventListener('resize', reposition);
+    return () => {
+      window.removeEventListener('scroll', reposition, true);
+      window.removeEventListener('resize', reposition);
+    };
+  }, [isOpen, place]);
+
+  useEffect(() => {
+    const current = picker;
+    if (!current) return;
+    const list = panelRef.current?.querySelector<HTMLElement>('[role=listbox]');
+    const selected = list?.querySelector<HTMLElement>('[aria-selected=true]');
+    if (list && selected) {
+      if (current.index === 0) list.scrollTop = 0;
+      else {
+        const row = selected.getBoundingClientRect();
+        const box = list.getBoundingClientRect();
+        if (row.top < box.top) list.scrollTop -= box.top - row.top + 6;
+        else if (row.bottom > box.bottom) list.scrollTop += row.bottom - box.bottom + 6;
+      }
+    }
+    const key = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setPicker(null);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        const item = current.items[current.index];
+        setPicker(null);
+        if (item) pick.current(item);
+        return;
+      }
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      const len = current.items.length;
+      if (!len) return;
+      const delta = event.key === 'ArrowDown' ? 1 : -1;
+      setPicker((prev) => prev && { ...prev, index: (prev.index + len + delta) % len });
+    };
+    const down = (event: PointerEvent) => {
+      if (event.target instanceof Element && panelRef.current?.contains(event.target)) return;
+      setPicker(null);
+    };
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', down, true);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', down, true);
+    };
+  }, [picker]);
+
+  const panel =
+    picker &&
+    createPortal(
+      <div
+        ref={panelRef}
+        className={styles.menuHost}
+        style={
+          {
+            left: picker.left + 'px',
+            top: picker.top + 'px',
+            '--slash-width': picker.width + 'px',
+            '--slash-height': picker.ready ? picker.height + 'px' : '100dvh',
+            visibility: picker.ready ? undefined : 'hidden',
+          } as CSSProperties
+        }
+      >
+        <CommandMenu
+          items={picker.items}
+          index={picker.index}
+          choose={(item) => {
+            setPicker(null);
+            pick.current(item);
+          }}
+        />
+      </div>,
+      document.body,
+    );
+  return { open, close, panel, isOpen: !!picker };
 }

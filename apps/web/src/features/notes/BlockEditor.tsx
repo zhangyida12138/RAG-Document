@@ -321,7 +321,9 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         <EditorContent editor={editor} className={styles.body} />
         <DocumentOutline editor={editor} />
         {!readOnly && <TableTools host={host} editor={editor} />}
-        {!readOnly && <BlockHandle editor={editor} />}
+        {!readOnly && (
+          <BlockHandle editor={editor} boards={boards} openReference={openReference} pick={pick} />
+        )}
       </div>
       {doc && <Comments editor={editor} noteId={noteId} />}
       <EditHistory editor={editor} noteId={noteId} shared={!!doc} readOnly={readOnly} />

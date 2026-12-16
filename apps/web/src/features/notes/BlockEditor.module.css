@@ -85,6 +85,10 @@
 .body li > div {
   flex: 1;
 }
+.menuHost {
+  position: fixed;
+  z-index: 250;
+}
 .menu {
   width: min(264px, calc(100vw - 16px), var(--slash-width, 100vw));
   max-height: min(480px, 60dvh, var(--slash-height, 100dvh));
@@ -149,29 +153,38 @@
   min-width: 0;
   flex: 1;
 }
-.grip {
+.grip,
+.addBlock {
   position: absolute;
   z-index: 5;
   width: 30px;
   height: 28px;
-  touch-action: none;
-  cursor: grab;
   color: var(--app-muted);
   border: 0;
   background: transparent;
   padding: 0;
   border-radius: 6px;
 }
-.grip:not([hidden]) {
+.grip {
+  touch-action: none;
+  cursor: grab;
+}
+.grip:not([hidden]),
+.addBlock:not([hidden]) {
   display: grid;
   place-items: center;
 }
 .grip:hover,
-.grip:focus {
+.grip:focus,
+.addBlock:hover,
+.addBlock:focus {
   background: var(--app-bg);
 }
 .grip:active {
   cursor: grabbing;
+}
+.addBlock {
+  cursor: pointer;
 }
 .body [data-columns] {
   display: grid;
