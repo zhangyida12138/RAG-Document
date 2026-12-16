@@ -7,6 +7,21 @@ import { errors } from '../http/errors.ts';
 import type { RequestContext } from '../http/context.ts';
 import { policy } from '../security/access.ts';
 
+/** 管理后台文档列表查询：管理员可见全部文档（未发布 / 隐藏 / 已归档均包含），普通用户走各自权限链路不受影响。 */
+export function adminArticlesQuery(query: string, offset: number) {
+  const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
+  return {
+    sql:
+      `SELECT n.id,n.title,COALESCE(k.name,n.title) AS name,COALESCE(u.email,'') AS email,n.archived_at IS NOT NULL AS archived,` +
+      ` n.content='ragdoc:canvas:1' AS board FROM notes n` +
+      ` LEFT JOIN knowledge_nodes k ON k.note_id=n.id` +
+      ` LEFT JOIN publications p ON p.node_id=COALESCE(k.id,n.id)` +
+      ` LEFT JOIN users u ON u.id=COALESCE(p.author_id,k.owner_id,n.owner_id)` +
+      ` WHERE LOCATE(?,LOWER(CONCAT_WS(' ',n.title,COALESCE(k.name,''),COALESCE(u.email,''))))>0` +
+      ` ORDER BY n.updated_at DESC,n.id LIMIT 26 OFFSET ${safeOffset}`,
+    params: [query.toLowerCase()],
+  };
+}
 export async function admin(ctx: RequestContext) {
   const { user } = await requireSession(ctx);
   const db = ctx.stores.mysql;
@@ -30,7 +45,7 @@ export async function admin(ctx: RequestContext) {
         throw errors.notFound('后台管理');
       if (op === 'archive' || op === 'restore') {
         const [rows] = await conn.execute<RowDataPacket[]>(
-          'SELECT id FROM notes JOIN publications ON node_id=id WHERE id=? AND published=1 AND visible=1 FOR UPDATE',
+          'SELECT id FROM notes WHERE id=? FOR UPDATE',
           [id],
         );
         if (!rows.length) throw errors.notFound('文档');
@@ -85,12 +100,8 @@ export async function admin(ctx: RequestContext) {
   const page = Math.min(100000, Math.max(0, Math.floor(Number(ctx.url.searchParams.get('page')) || 0)));
   const offset = page * 25;
   if (ctx.url.searchParams.get('tab') === 'articles') {
-    const [rows] = await db.execute<RowDataPacket[]>(
-      `SELECT n.id,n.title,k.name,u.email,n.archived_at IS NOT NULL AS archived,
-    n.content='ragdoc:canvas:1' AS board FROM notes n JOIN publications p ON p.node_id=n.id AND p.published=1 AND p.visible=1 JOIN users u ON u.id=p.author_id JOIN knowledge_nodes k ON k.note_id=n.id
-    WHERE LOCATE(?,LOWER(CONCAT_WS(' ',n.title,k.name,u.email)))>0 ORDER BY n.updated_at DESC,n.id LIMIT 26 OFFSET ${offset}`,
-      [query.toLowerCase()],
-    );
+    const { sql, params } = adminArticlesQuery(query, offset);
+    const [rows] = await db.execute<RowDataPacket[]>(sql, params);
     return sendJson(ctx.res, 200, {
       articles: rows.slice(0, 25).map((r) => ({ ...r, board: !!r.board, archived: !!r.archived })),
       more: rows.length > 25,
