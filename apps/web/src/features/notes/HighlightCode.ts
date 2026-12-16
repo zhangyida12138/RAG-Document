@@ -1,10 +1,10 @@
 import { TextSelection } from '@tiptap/pm/state';
-import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
+import { MarkedCodeBlockLowlight } from './codeBlockMarks.ts';
 import { ReactRenderer } from '@tiptap/react';
 import { CodeLanguage, lowlight, type LanguageProps } from './CodeLanguage.tsx';
 import 'highlight.js/styles/github.css';
 
-export const HighlightCode = CodeBlockLowlight.extend({
+export const HighlightCode = MarkedCodeBlockLowlight.extend({
   addNodeView() {
     return ({ editor, getPos, node }) => {
       const dom = document.createElement('pre');

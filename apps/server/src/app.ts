@@ -92,6 +92,7 @@ const ROUTES: readonly Route[] = [
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
   { method: 'GET', pathname: '/api/notes/:id/comments', handler: comments },
   { method: 'POST', pathname: '/api/notes/:id/comments', handler: comments },
+  { method: 'PATCH', pathname: '/api/notes/:id/comments', handler: comments },
   { method: 'GET', pathname: '/api/notes/:id/versions', handler: versions },
   { method: 'POST', pathname: '/api/notes/:id/versions', handler: versions },
   { method: 'POST', pathname: '/api/notes/:id/media', handler: uploadMedia },

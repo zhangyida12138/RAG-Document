@@ -1,7 +1,8 @@
 import { saveVersion } from './store/versions.ts';
 import { errors } from './http/errors.ts';
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
-import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontFamily, FontSize } from '@tiptap/extension-text-style';
+import CodeBlock from '@tiptap/extension-code-block';
 import { TableKit } from '@tiptap/extension-table';
 import { audienceJoins, canRead, role } from './store/visibility.ts';
 import { logFailure } from './http/log.ts';
@@ -68,7 +69,11 @@ function identify(doc: Y.Doc) {
   doc.off('update', record);
   return repair;
 }
-const schema = getSchema([
+// 与前端 codeBlockMarks.ts 的 CODE_BLOCK_MARKS 保持一致：
+// StarterKit 默认 codeBlock 的 marks 为空串，会让代码块内带 mark 的文档在 parsed.check() 抛 RangeError。
+const CODE_BLOCK_MARKS = 'bold italic strike textStyle';
+
+export const schema = getSchema([
   layout,
   TableKit,
   columns,
@@ -107,7 +112,7 @@ const schema = getSchema([
       alt: { default: '', validate: 'string' },
     }),
   }),
-  StarterKit, TextStyle, Color, FontFamily,
+  StarterKit.configure({ codeBlock: false }), CodeBlock.extend({ marks: CODE_BLOCK_MARKS }), TextStyle, Color, FontFamily, FontSize,
   TaskList,
   TaskItem.configure({ nested: true }),
 ]);

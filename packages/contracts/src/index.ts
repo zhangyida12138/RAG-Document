@@ -55,7 +55,7 @@ export const mediaTypes = {
 export type MediaKind = keyof typeof mediaTypes;
 export type NoteComment = {
   id: string; parentId: string | null; blockId: string | null; excerpt: string;
-  author: string; body: string; createdAt: string; resolved: boolean; canResolve: boolean;
+  author: string; body: string; createdAt: string; resolved: boolean; canResolve: boolean; mine: boolean;
 };
 export type VersionEntry = {
   seq: number; authorId: string; author: string; time: number; restoredFrom: number | null;

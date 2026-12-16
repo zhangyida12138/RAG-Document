@@ -6,7 +6,7 @@ import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { referenceUrl, type NoteComment } from '@ragdoc/contracts';
-import { postJson, requestJson } from '../../api/http.ts';
+import { patchJson, postJson, requestJson } from '../../api/http.ts';
 import { settleChanges } from './live.ts';
 import styles from './Comments.module.css';
 
@@ -92,13 +92,52 @@ function locate(editor: Editor, id: string) {
   return element;
 }
 
-function Entry({ item }: { item: NoteComment }) {
+export function Entry({ item, editable, onSave }: {
+  item: NoteComment;
+  editable?: boolean;
+  onSave?: (body: string) => Promise<void>;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(item.body);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { if (!editing) setDraft(item.body); }, [item.body, editing]);
+  async function save() {
+    const text = draft.trim();
+    if (!text) { setError('批注内容不能为空'); return; }
+    if (!onSave) return;
+    setSaving(true);
+    setError('');
+    try {
+      await onSave(text);
+      setEditing(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败');
+    } finally { setSaving(false); }
+  }
   return <>
     <Group justify="space-between" gap="xs">
       <Text fw={600} size="sm" truncate>{item.author}</Text>
       <Text size="xs" c="dimmed">{new Date(item.createdAt).toLocaleString('zh-CN')}</Text>
     </Group>
-    <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</Text>
+    {editing ? <>
+      <Textarea aria-label="编辑批注" autosize minRows={2} maxRows={8} maxLength={2000}
+        value={draft} onChange={event => setDraft(event.currentTarget.value)} />
+      {error && <Text c="red" size="xs">{error}</Text>}
+      <Group justify="flex-end" gap={6}>
+        <Button size="compact-xs" variant="subtle" disabled={saving}
+          onClick={() => { setEditing(false); setDraft(item.body); setError(''); }}>取消</Button>
+        <Button size="compact-xs" loading={saving} disabled={!draft.trim()} onClick={() => void save()}>保存</Button>
+      </Group>
+    </> : <>
+      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</Text>
+      {editable && onSave && (
+        <Group justify="flex-end" gap={6}>
+          <Button size="compact-xs" variant="subtle"
+            onClick={() => { setDraft(item.body); setError(''); setEditing(true); }}>编辑</Button>
+        </Group>
+      )}
+    </>}
   </>;
 }
 
@@ -180,6 +219,10 @@ export function Comments({ editor, noteId, source, showSource }: {
     } catch (err) { setError(err instanceof Error ? err.message : '发表失败'); }
     finally { setBusy(false); }
   }
+  async function edit(item: NoteComment, body: string) {
+    await patchJson(url, { commentId: item.id, body });
+    refreshNow(n => n + 1);
+  }
   function jump(id: string) {
     showSource?.();
     setOpen(false);
@@ -237,8 +280,10 @@ export function Comments({ editor, noteId, source, showSource }: {
                   ? <Button size="compact-xs" variant="subtle" w="fit-content" onClick={() => jump(t.blockId!)}>定位原文</Button>
                   : <Text size="xs" c="dimmed">原内容块已删除</Text>}
               </> : <Badge color="gray" variant="light">整篇文章</Badge>}
-              <Entry item={t} />
-              {replies.get(t.id)?.map(child => <div className={styles.reply} key={child.id}><Entry item={child} /></div>)}
+              <Entry item={t} editable={t.mine || t.canResolve} onSave={body => edit(t, body)} />
+              {replies.get(t.id)?.map(child => <div className={styles.reply} key={child.id}>
+                <Entry item={child} editable={child.mine || child.canResolve} onSave={body => edit(child, body)} />
+              </div>)}
               <Group justify="flex-end" gap={6}>
                 {!resolved && <Button size="compact-xs" variant="subtle" onClick={() => setReply(t)}>回复</Button>}
                 {t.canResolve && <Button size="compact-xs" variant="light" disabled={busy}

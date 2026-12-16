@@ -23,21 +23,26 @@ async function excerpt(db: PoolConnection, viewer: string, snapshot: Buffer, blo
   return quote;
 }
 
-type Input = { body?: string; blockId?: string; parentId?: string; thread?: string; resolved?: boolean };
+type Input = { body?: string; blockId?: string; parentId?: string; thread?: string; resolved?: boolean; commentId?: string };
 
 export async function comments(ctx: RequestContext) {
   const { user } = await requireSession(ctx);
   const id = ctx.params.id ?? '';
-  const write = ctx.method === 'POST';
+  const edit = ctx.method === 'PATCH';
+  const write = ctx.method === 'POST' || edit;
   if (!ctx.stores.mysql || !referenceId.test(id)) throw errors.notFound('文章');
   const input = write ? await readJsonBody(ctx.req) as Input : undefined;
   if (write) {
     const rate = ctx.limiter.consume('comment:' + user.id, { limit: 60, windowMs: 60000 }, ctx.now);
     if (!rate.allowed) throw errors.rateLimited(rate.retryAfterSeconds);
-    if (!input || [input.blockId, input.parentId, input.thread].some(v =>
+    if (!input || [input.blockId, input.parentId, input.thread, input.commentId].some(v =>
       v != null && (typeof v !== 'string' || !referenceId.test(v))))
       throw errors.validation('批注目标无效', []);
-    if (input.thread ? typeof input.resolved !== 'boolean' :
+    if (edit) {
+      if (!input.commentId) throw errors.validation('批注目标无效', []);
+      if (typeof input.body !== 'string' || !input.body.trim() || input.body.length > 2000)
+        throw errors.validation('批注不能为空，最多 2000 字', []);
+    } else if (input.thread ? typeof input.resolved !== 'boolean' :
       typeof input.body !== 'string' || !input.body.trim() || input.body.length > 2000)
       throw errors.validation('批注不能为空，最多 2000 字', []);
   }
@@ -65,10 +70,21 @@ export async function comments(ctx: RequestContext) {
           `SELECT id,parent_id AS parentId,block_id AS blockId,excerpt,author_name AS author,
            body,created_at AS createdAt,resolved,author_id=? AS mine FROM note_comments
            WHERE note_id=? ORDER BY created_at,id`, [user.id,id]);
-        result = { items: items.map(({ mine, ...entry }) => ({
-          ...entry, resolved: !!entry.resolved, canResolve: editor || !!mine,
+        result = { items: items.map((entry) => ({
+          ...entry, mine: !!entry.mine, resolved: !!entry.resolved, canResolve: editor || !!entry.mine,
         })) };
       }
+    } else if (edit) {
+      const commentId = input.commentId!;
+      const [rows] = await db.execute<RowDataPacket[]>(
+        'SELECT author_id FROM note_comments WHERE note_id=? AND id=? FOR UPDATE',
+        [id, commentId]);
+      const target = rows[0];
+      if (!target) throw errors.notFound('批注');
+      if (!editor && target.author_id !== user.id)
+        throw new HttpError(403, ERROR_CODES.forbidden, '仅批注作者或编辑者可修改批注');
+      await db.execute('UPDATE note_comments SET body=? WHERE id=?', [input.body!.trim(), commentId]);
+      result = { ok: true };
     } else {
       const thread = input.thread ?? input.parentId;
       if (thread) {

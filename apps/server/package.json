@@ -6,6 +6,7 @@
   "dependencies": {
     "@ragdoc/contracts": "*",
     "@tiptap/core": "^3.35.2",
+    "@tiptap/extension-code-block": "^3.35.2",
     "@tiptap/extension-table": "^3.35.2",
     "@tiptap/extension-task-item": "^3.35.2",
     "@tiptap/extension-task-list": "^3.35.2",

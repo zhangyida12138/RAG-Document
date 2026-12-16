@@ -107,6 +107,35 @@ export function FontSettings() {
   );
 }
 
+export function FontSizePicker({ editor }: { editor: Editor }) {
+  const current = useEditorState({ editor, selector: ({ editor: e }) => e.getAttributes('textStyle').fontSize ?? '' });
+  return (
+    <select aria-label="文字大小" title="文字大小" value={current}
+      style={{ width: 84, flexShrink: 0, border: 0, background: 'var(--mantine-color-body)', color: 'inherit', fontSize: 13 }}
+      onChange={event => {
+        const size = event.currentTarget.value;
+        const chain = editor.chain().focus();
+        if (size) chain.setFontSize(size).run();
+        else chain.unsetFontSize().run();
+      }}>
+      {!sizes.some(s => s.size === current) && <option disabled value={current}>其他字号</option>}
+      {sizes.map(({ size, label }) => <option key={size} value={size}>{label}</option>)}
+    </select>
+  );
+}
+
+const sizes = [
+  { label: '默认字号', size: '' },
+  { label: '12px', size: '12px' },
+  { label: '14px', size: '14px' },
+  { label: '16px', size: '16px' },
+  { label: '18px', size: '18px' },
+  { label: '20px', size: '20px' },
+  { label: '24px', size: '24px' },
+  { label: '28px', size: '28px' },
+  { label: '32px', size: '32px' },
+];
+
 export function FontPicker({ editor }: { editor: Editor }) {
   const loaded = useFonts();
   const current = useEditorState({ editor, selector: ({ editor: e }) => e.getAttributes('textStyle').fontFamily ?? '' });

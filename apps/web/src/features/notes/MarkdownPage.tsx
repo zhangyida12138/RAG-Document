@@ -1,4 +1,5 @@
 import { Comments, commentMarks } from './Comments.tsx';
+import { ArticleComments } from './ArticleComments.tsx';
 import { layout } from './layout.ts';
 import { EditHistory } from './EditHistory.tsx';
 import { FindPanel, findExtension } from './FindPanel.tsx';
@@ -86,6 +87,7 @@ export default function MarkdownPage({ noteId, doc, initial, readOnly, save, sta
       <SegmentedControl data={['编辑', '预览']} value={mode} onChange={setMode} size="xs" mb="md" />
       <EditorContent hidden={mode !== '编辑'} className={classes.markdownSource} editor={editor} />
       {mode === '预览' && <Preview source={source} />}
+      <ArticleComments noteId={noteId} />
     </>
   );
 }

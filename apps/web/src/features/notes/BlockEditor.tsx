@@ -8,10 +8,12 @@ import { FindPanel, findExtension } from './FindPanel.tsx';
 import { pasteReference } from './referenceNode.ts';
 import { message } from '../../components/message.tsx';
 import { InkMenu } from './InkMenu.tsx';
-import { FontPicker } from './Fonts.tsx';
+import { FontPicker, FontSizePicker } from './Fonts.tsx';
+import { ArticleComments } from './ArticleComments.tsx';
+import { TextTypeMenu } from './TextTypeMenu.tsx';
 import { DocumentOutline } from './DocumentOutline.tsx';
 import { HighlightCode } from './HighlightCode.ts';
-import { TextStyle, Color, FontFamily } from '@tiptap/extension-text-style';
+import { TextStyle, Color, FontFamily, FontSize } from '@tiptap/extension-text-style';
 import { resizeView } from './tableResize.ts';
 import { TableTools } from './TableTools.tsx';
 import { CellSelection } from '@tiptap/pm/tables';
@@ -27,13 +29,11 @@ import { ReferencePicker, referenceExtension } from './PageReference.tsx';
 import {
   Bold,
   Italic,
-  Heading2,
   List,
   ListOrdered,
   ListChecks,
   Quote,
   CodeXml,
-  Pilcrow,
   Link2,
   Files,
   Undo2,
@@ -63,8 +63,6 @@ function encode(doc: Node) {
 }
 
 const commands = [
-  ['正文', 'paragraph', (e: Editor) => e.chain().focus().setParagraph().run()],
-  ['标题', 'heading', (e: Editor) => e.chain().focus().toggleHeading({ level: 2 }).run()],
   ['列表', 'bulletList', (e: Editor) => e.chain().focus().toggleBulletList().run()],
   ['编号', 'orderedList', (e: Editor) => e.chain().focus().toggleOrderedList().run()],
   ['待办', 'taskList', (e: Editor) => e.chain().focus().toggleTaskList().run()],
@@ -75,7 +73,7 @@ const commands = [
   ['删除线', 'strike', (e: Editor) => e.chain().focus().toggleStrike().run()],
 ] as const;
 
-const icons = [Pilcrow, Heading2, List, ListOrdered, ListChecks, Quote, CodeXml, Bold, Italic, Strikethrough];
+const icons = [List, ListOrdered, ListChecks, Quote, CodeXml, Bold, Italic, Strikethrough];
 function Toolbar({ editor, openReference }: { editor: Editor; openReference: () => void }) {
   const ink = useEditorState({editor,selector:({editor:e})=>e.getAttributes('textStyle').color ?? '#202938'});
   const active = useEditorState({
@@ -88,6 +86,8 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
     <>
       <Group gap={3} className={styles.tools} aria-label="文本格式" role="group">
         <FontPicker editor={editor} />
+        <FontSizePicker editor={editor} />
+        <TextTypeMenu editor={editor} />
         <InkMenu label="正文颜色" compact value={ink}
           onChange={color => editor.chain().focus().setColor(color).run()}
           onReset={() => editor.chain().focus().unsetColor().run()} />
@@ -220,7 +220,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
           ? [Extension.create({ name: 'presence', addProseMirrorPlugins: () => [yCursorPlugin(awareness)] })]
           : []),
         ...(doc ? [boardExtension(doc, boards), Collaboration.configure({ document: doc })] : []),
-        TextStyle, Color, FontFamily, HighlightCode, StarterKit.configure({ codeBlock:false, ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
+        TextStyle, Color, FontFamily, FontSize, HighlightCode, StarterKit.configure({ codeBlock:false, ...(doc ? { undoRedo: false as const } : {}), link: { openOnClick: false } }),
         TaskList,
         TaskItem.configure({ nested: true }),
       ],
@@ -288,6 +288,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
       {!readOnly && (
         <BubbleMenu
           editor={editor}
+          className={styles.bubbleHost}
           shouldShow={({ state, editor }) =>
             editor.isFocused &&
             !state.selection.empty &&
@@ -325,6 +326,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
           <BlockHandle editor={editor} boards={boards} openReference={openReference} pick={pick} />
         )}
       </div>
+      <ArticleComments noteId={noteId} />
       {doc && <Comments editor={editor} noteId={noteId} />}
       <EditHistory editor={editor} noteId={noteId} shared={!!doc} readOnly={readOnly} />
       <FindPanel noteId={noteId} editor={editor} />

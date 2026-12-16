@@ -43,6 +43,20 @@
 .body p {
   margin: 0.35em 0;
 }
+.body h1, .body h2, .body h3 {
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 0.7em 0 0.35em;
+}
+.body h1 {
+  font-size: 1.8em;
+}
+.body h2 {
+  font-size: 1.45em;
+}
+.body h3 {
+  font-size: 1.2em;
+}
 .body hr, .dropPreview hr {
   height: 29px;
   margin: 0.35em 0;
@@ -371,4 +385,56 @@
   vertical-align: middle;
   border-radius: 6px;
   margin-block: 4px;
+}
+
+.typeTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 7px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  color: var(--app-fg);
+}
+.typeTrigger:hover,
+.typeTrigger[aria-expanded='true'] {
+  background: #8394af20;
+}
+.typeMenu {
+  min-width: 172px;
+  padding: 5px;
+}
+.typeItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  color: var(--app-fg);
+}
+.typeItem:hover {
+  background: #8394af20;
+}
+.typeItem[aria-pressed='true'] {
+  color: #0068d9;
+}
+.typeItem small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--app-muted);
+}
+
+/* 选区格式浮层：层级高于块拖拽菜单（Mantine 默认 300）与缩放手柄（400）。 */
+.bubbleHost {
+  z-index: 600;
+}
+.typeTrigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
