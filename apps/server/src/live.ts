@@ -443,7 +443,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       if (!data) {
         if (peer.socket.readyState !== WebSocket.OPEN) return;
         peers.add(peer);
-        send(peer, { initial: base64(snapshot), role: peer.role, board: row.content === board });
+        send(peer, { initial: base64(snapshot), userId: peer.userId, role: peer.role, board: row.content === board });
         presence(peer.id);
       }
     } catch (error) {
@@ -498,6 +498,25 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         presence(peer.id);
       });
       let busy = false;
+      let waiting: Buffer | undefined;
+      async function receive(data: Buffer) {
+        if (busy) {
+          if (waiting) conn.close(4008);
+          else waiting = data;
+          return;
+        }
+        busy = true;
+        try {
+          await sync(peer, data);
+          while (waiting && conn.readyState === WebSocket.OPEN) {
+            const next = waiting;
+            waiting = undefined;
+            await sync(peer, next);
+          }
+        } finally {
+          busy = false;
+        }
+      }
       let lastCursor = 0;
       async function relay(raw: Buffer) {
         if (raw.length > 2048 || Date.now() - lastCursor < 40) return;
@@ -530,13 +549,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
           void relay(data).catch(fail);
           return;
         }
-        if (busy) return conn.close(4008);
-        busy = true;
-        void sync(peer, data)
-          .catch(fail)
-          .finally(() => {
-            busy = false;
-          });
+        void receive(data).catch(fail);
       });
       void sync(peer).catch(fail);
     });

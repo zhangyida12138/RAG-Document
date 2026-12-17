@@ -157,6 +157,13 @@ export function EditorPane({
       <div className={classes.editorInner} style={live.room?.board ? { maxWidth: '100%' } : undefined}>
         <div className={classes.editorSurface}>
           <Readers online={live.online} />
+          {live.warning && <ErrorMessage text="本地草稿读写失败，请保持页面打开并确认服务器已保存。" />}
+          {!!live.otherPending.length && (
+            <Button variant="light" color="orange" size="compact-xs"
+              onClick={() => onNavigate?.(live.otherPending[0]!)}>
+              还有 {live.otherPending.length} 篇文档待保存，查看
+            </Button>
+          )}
           <Portal target="#save-feedback">
             {saveStatus === "error" && canSave ? (
               <Button size="compact-xs" variant="light" onClick={onSave}>重试保存</Button>
@@ -231,7 +238,13 @@ export function EditorPane({
 
           <Suspense fallback={<Skeleton height={200} />}>
             {live.blocked ? (
-              <ErrorMessage text={live.status} />
+              <Stack align="flex-start">
+                <ErrorMessage text={live.status} />
+                <Group>
+                  <Button onClick={live.retry}>重新连接</Button>
+                  {live.exportDraft && <Button variant="light" onClick={live.exportDraft}>导出 Yjs 草稿</Button>}
+                </Group>
+              </Stack>
             ) : draft.liveId && !live.room ? (
               <Skeleton height={240} />
             ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (

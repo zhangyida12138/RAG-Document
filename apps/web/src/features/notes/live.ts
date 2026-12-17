@@ -1,5 +1,7 @@
 import { Awareness, removeAwarenessStates } from 'y-protocols/awareness';
-import { useEffect, useState } from 'react';
+import { useSession } from '../auth/session.tsx';
+import { acknowledge, appendEdit, pendingNotes, recover, subscribeDrafts, type Edit } from './pendingDrafts.ts';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import * as Y from 'yjs';
 
 // 文档切换后也跟踪尚未收到服务端提交确认的编辑，退出前等待所有页面。
@@ -12,14 +14,21 @@ export async function settleChanges() {
 }
 type Room = { awareness: Awareness; doc: Y.Doc; role: string; board: boolean };
 export type Reader = { number: number; name: string; self: boolean; sameAccount: boolean };
-type State = { room?: Room; status: string; online: Reader[]; pending: boolean; blocked?: boolean };
+type State = { room?: Room; status: string; online: Reader[]; pending: boolean; blocked?: boolean; warning?: boolean; exportDraft?: () => void };
 const initial: State = { status: '正在连接…', online: [], pending: false };
 const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
 
 export function useLive(id?: string) {
+  const session = useSession().state;
+  const user = session.status === 'authenticated' ? session.user.id : '';
+  const pending = useSyncExternalStore(subscribeDrafts, () => pendingNotes(user));
+  const [attempt, restart] = useState(0);
   const [state, setState] = useState<State>(initial);
   useEffect(() => {
-    if (!id) return;
+    setState(initial);
+    if (!id || !user) return;
+    const scope = user + '/' + id;
+    const warn = () => report({ warning: true });
     const doc = new Y.Doc();
     const awareness = new Awareness(doc);
     let cursorTimer = 0;
@@ -40,8 +49,9 @@ export function useLive(id?: string) {
     let disposed = false,
       ready = false,
       blocked = false;
-    let queue: Uint8Array[] = [];
-    let flight: Uint8Array | undefined;
+    let queue: Edit[] = [];
+    let flight: Edit[] | undefined;
+    let recovered = false;
     const dirty = () => Boolean(queue.length || flight);
     function protect(event: BeforeUnloadEvent) {
       if (dirty()) {
@@ -54,14 +64,16 @@ export function useLive(id?: string) {
     }
     function flush() {
       if (!ready || flight || !queue.length || socket.readyState !== WebSocket.OPEN) return;
-      flight = Y.mergeUpdates(queue);
+      flight = queue;
       queue = [];
-      socket.send(new Uint8Array(flight));
+      socket.send(new Uint8Array(Y.mergeUpdates(flight.map(e => e.update))));
     }
     function changed(update: Uint8Array, origin: unknown) {
       if (origin === 'remote' || blocked || disposed || stateReadOnly) return;
       pendingRooms.add(flush);
-      queue.push(update);
+      const edit = { key: crypto.randomUUID(), scope, update };
+      queue.push(edit);
+      void appendEdit(edit).catch(warn);
       if (queue.length === 1) {
         report({ status: ready ? '正在保存…' : '离线 · 待保存' });
         timer = window.setTimeout(flush, 65);
@@ -77,7 +89,7 @@ export function useLive(id?: string) {
       clearTimeout(timer);
       window.removeEventListener('beforeunload', protect);
       doc.off('update', changed);
-      socket.close();
+      socket?.close();
     }
     function connect() {
       socket = new WebSocket(
@@ -94,11 +106,17 @@ export function useLive(id?: string) {
         if (msg.commentsChanged || (msg.initial && ready === false))
           window.dispatchEvent(new CustomEvent('ragdoc:comments', { detail: id }));
         if (msg.initial) {
+          if (msg.userId !== user) return socket.close(4003);
           Y.applyUpdate(doc, bytes(msg.initial), 'remote');
           stateReadOnly = msg.role === 'reader';
           if (stateReadOnly && dirty()) {
             socket.close(4003);
             return;
+          }
+          if (!recovered && !stateReadOnly) {
+            recovered = true;
+            for (const edit of queue) Y.applyUpdate(doc, edit.update, 'remote');
+            if (dirty()) pendingRooms.add(flush);
           }
           ready = true;
           report({
@@ -119,7 +137,8 @@ export function useLive(id?: string) {
         }
         if (msg.online) report({ online: msg.online });
         if (msg.update) Y.applyUpdate(doc, bytes(msg.update), 'remote');
-        if (msg.ack) {
+        if (msg.ack && flight) {
+          void acknowledge(flight).catch(warn);
           flight = undefined;
           if (!dirty()) pendingRooms.delete(flush);
           if (!dirty() && disposed) return finish();
@@ -135,15 +154,23 @@ export function useLive(id?: string) {
           'remote',
         );
         clearTimeout(watchdog);
-        if (flight) queue.unshift(flight);
+        if (flight) queue.unshift(...flight);
         flight = undefined;
         if (disposed && !dirty()) return;
         if ([4003, 4009].includes(event.code)) {
           blocked = true;
           report({
             blocked: true,
+            exportDraft: event.code === 4009 && recovered && dirty() ? () => {
+              const url = URL.createObjectURL(new Blob([new Uint8Array(Y.encodeStateAsUpdate(doc))]));
+              const link = document.createElement('a');
+              link.href = url;
+              link.download = id + '.yjs';
+              link.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } : undefined,
             online: [],
-            status: event.code === 4003 ? '权限已变化，请刷新页面' : '文档超过限制，保存失败',
+            status: event.code === 4003 ? '权限已变化，请刷新页面' : '文档超限或格式异常，保存失败',
           });
           if (disposed) finish();
           return;
@@ -154,12 +181,21 @@ export function useLive(id?: string) {
     }
     doc.on('update', changed);
     window.addEventListener('beforeunload', protect);
-    connect();
+    void recover(scope, warn).then(edits => {
+      if (disposed) return;
+      queue = edits;
+      if (dirty()) {
+        pendingRooms.add(flush);
+        report({ status: '发现本地草稿，等待授权…' });
+      }
+      connect();
+    });
     return () => {
       disposed = true;
       if (!dirty() || blocked) finish();
       else flush();
     };
-  }, [id]);
-  return state;
+  }, [id, user, attempt]);
+  return { ...state, retry: () => restart(n => n + 1),
+    otherPending: pending.split(',').filter(key => key && key !== id) };
 }
