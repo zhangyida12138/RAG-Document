@@ -2,16 +2,22 @@
 
 优先交付在线协作笔记。以飞书知识库的空间与目录组织、Notion 的块编辑体验为参考，让团队在同一棵目录树里管理文档和 Canvas 画板，并能用 Markdown 迁入和带走内容。RAG 与飞书数据同步排在协作产品稳定之后。
 
-## 当前进度（2026-12-12）
+## 项目文档
 
-本地协作版已可运行。使用 MySQL 8.4、Tiptap、Yjs、WebSocket 和 Canvas 2D。文档、画板和空间成员信息保存在 Docker 数据卷中。服务器部署、RAG 检索与飞书同步尚未交付。
+本项目使用 MySQL 8.4、Tiptap、Yjs、WebSocket 和 Canvas 2D。下方启动说明适用于本地协作环境。开发计划和验收进度统一维护在 [todo.md](todo.md)。
 
-- [本地验收记录、性能与限制](docs/local-acceptance.md)
+### 使用与配置
+
 - [微信、飞书和手机号登录配置](docs/identity-login.md)
-- [产品路线与验收清单](docs/collaborative-notes.md)
 - [Markdown 导入导出规则](docs/markdown.md)
 - [Canvas 协作与性能测试](docs/canvas-performance.md)
 - [认证设计](docs/auth-design.md) · [环境配置](docs/env-vars.md) · [服务端说明](apps/server/README.md)
+
+### 历史设计与验证
+
+- [首版协作规则与验收场景](docs/collaborative-notes.md)
+- [本地验收记录、性能与限制](docs/local-acceptance.md)
+- [保存、导入与交互审查](docs/review-2026-12-13.md)
 
 ## 本地开发（macOS / Windows PowerShell）
 

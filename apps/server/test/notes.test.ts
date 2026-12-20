@@ -1,5 +1,5 @@
 /**
- * 笔记（文档）REST：docs/implementation-gap.md §4 的验收用例。
+ * 笔记（文档）REST 接口验收用例。
  * 全部走真实 HTTP + 内存存储；「重启」用同一份 stores 再起一个 app 实例模拟。
  */
 
