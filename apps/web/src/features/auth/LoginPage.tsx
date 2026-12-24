@@ -164,7 +164,11 @@ export function LoginPage() {
       >
         <Stack gap="md">
           <div className={classes.brandRow}>
-            <img className={classes.brandMark} src="/mark.svg" width="60" height="60" alt="" />
+            <svg width="58" height="58" viewBox="0 0 64 64" fill="currentColor" aria-hidden="true">
+              <path d="M5 15c10 0 18 3 25 9v31C23 49 15 46 5 46z" />
+              <path d="M34 24C41 18 49 15 59 15v31c-10 0-18 3-25 9z" opacity=".68" />
+              <path d="M32 19C34 10 42 4 52 3c-2 3-3 6-3 10-6 1-12 3-17 6z" />
+            </svg>
             <Title id="login-title" order={1} className={classes.title}>
               {register ? '创建你的笔记空间' : '登录你的笔记空间'}
             </Title>

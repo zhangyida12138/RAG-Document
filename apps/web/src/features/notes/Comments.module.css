@@ -14,3 +14,55 @@
   padding-left: 12px;
   border-left: 2px solid var(--app-surface-border);
 }
+
+.article {
+  margin-top: 56px;
+  border-radius: var(--app-radius-lg);
+  background:
+    radial-gradient(ellipse at top left, light-dark(#dbaf76, #725d50), transparent 68%),
+    radial-gradient(ellipse at bottom right, light-dark(#9db9af, #36586a), transparent 76%),
+    var(--app-bg);
+}
+.frost {
+  border-radius: inherit;
+  padding: clamp(14px, 3vw, 24px);
+  box-shadow: 0 8px 32px #3527140a, 0 0 0 1px var(--app-surface-border);
+}
+.composer {
+  padding: 12px 12px 10px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--app-surface-border);
+  background: color-mix(in srgb, var(--app-surface) 86%, transparent);
+  box-shadow: 0 2px 5px #35271408;
+  transition: border-color var(--app-motion-fast), box-shadow var(--app-motion-fast);
+}
+.composer:focus-within {
+  border-color: var(--app-muted);
+  box-shadow: 0 0 0 3px var(--app-surface-border);
+}
+.message.message {
+  padding: 0;
+  line-height: 1.6;
+  font-size: 16px;
+  box-shadow: none;
+}
+.message::placeholder {
+  color: var(--app-muted);
+}
+.send.send {
+  background: var(--app-fg);
+  color: var(--app-surface);
+  font-weight: 500;
+  transition: background var(--app-motion-fast);
+}
+.send.send:hover:enabled {
+  background: color-mix(in srgb, var(--app-fg) 84%, var(--app-surface));
+}
+.send.send:disabled {
+  background: var(--app-surface-border);
+  color: var(--app-muted);
+}
+.thread.thread {
+  background: color-mix(in srgb, var(--app-surface) 65%, transparent);
+  overflow-wrap: anywhere;
+}

@@ -3,6 +3,8 @@ import { Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import type { NoteComment } from '@ragdoc/contracts';
 import { patchJson, postJson, requestJson } from '../../api/http.ts';
 import { Entry } from './Comments.tsx';
+import { ArrowUp, MessageCircle } from 'lucide-react';
+import styles from './Comments.module.css';
 
 /**
  * 文章末尾的评论区：只展示全文级批注（blockId 为空、无 parentId 的根批注及其回复），
@@ -69,34 +71,45 @@ export function ArticleComments({ noteId }: { noteId: string }) {
   }
 
   return (
-    <section aria-label="评论区" style={{ marginTop: 56 }}>
-      <Stack gap="sm">
-        <Text fw={600} size="md">评论区</Text>
+    <section aria-label="评论区" className={styles.article}>
+      <Stack gap="md" className={`app-glass ${styles.frost}`}>
+        <Group gap={8}>
+          <MessageCircle size={18} aria-hidden />
+          <Text fw={600} size="md">评论区</Text>
+          {loaded && roots.length > 0 && <Text size="sm" c="dimmed">{roots.length}</Text>}
+        </Group>
         {replyTo && (
           <Group justify="space-between" gap="xs">
             <Text size="sm" c="dimmed">回复 {replyTo.author}</Text>
             <Button size="compact-xs" variant="subtle" onClick={() => setReplyTo(undefined)}>取消回复</Button>
           </Group>
         )}
-        <Textarea
-          aria-label="发表评论"
-          placeholder={replyTo ? '写下回复…' : '发表对整篇文章的评论…'}
-          autosize
-          minRows={2}
-          maxRows={8}
-          maxLength={2000}
-          value={body}
-          onChange={event => setBody(event.currentTarget.value)}
-        />
-        <Group justify="flex-end">
-          <Button size="xs" loading={busy} disabled={!body.trim()} onClick={() => void publish()}>
-            {replyTo ? '发送回复' : '发表评论'}
-          </Button>
-        </Group>
+        <div className={styles.composer}>
+          <Textarea
+            aria-label="发表评论"
+            placeholder={replyTo ? '写下回复…' : '写下你的想法…'}
+            variant="unstyled"
+            classNames={{ input: styles.message }}
+            autosize
+            minRows={2}
+            maxRows={8}
+            maxLength={2000}
+            readOnly={busy}
+            value={body}
+            onChange={event => setBody(event.currentTarget.value)}
+          />
+          <Group justify="space-between" gap={4}>
+            <Text size="xs" c="dimmed">{body.length > 0 && `${body.length} / 2000`}</Text>
+            <Button size="sm" radius="xl" className={styles.send} rightSection={<ArrowUp size={16} aria-hidden />}
+              loading={busy} disabled={!body.trim()} onClick={() => void publish()}>
+              {replyTo ? '发送回复' : '发表评论'}
+            </Button>
+          </Group>
+        </div>
         {error && <Text c="red" size="sm">{error}</Text>}
         {loaded && !roots.length && !error && <Text size="sm" c="dimmed">暂无评论</Text>}
         {roots.map(t => (
-          <Paper key={t.id} withBorder radius="md" p="sm">
+          <Paper key={t.id} className={styles.thread} radius="md" p="sm">
             <Stack gap={6}>
               <Entry item={t} editable={t.mine || t.canResolve} onSave={text => edit(t, text)} />
               {replies.get(t.id)?.map(child => (
