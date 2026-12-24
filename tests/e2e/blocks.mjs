@@ -1,4 +1,54 @@
 import assert from 'node:assert/strict';
+export async function testListMoves(page) {
+  const body = page.locator('.tiptap');
+  await body.click();
+  await body.evaluate(el => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/html',
+      '<ul><li><p>父项</p><ul><li>子甲</li><li>子乙</li></ul></li><li>末项</li></ul>' +
+      '<p>中间</p><ul><li>另甲</li><li>另乙</li></ul><p>结尾</p>' +
+      '<ol><li>编号甲</li><li>编号乙</li></ol>' +
+      '<ul data-type="taskList"><li data-type="taskItem" data-checked="true">完成</li>' +
+      '<li data-type="taskItem">待办</li></ul>');
+    el.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+  });
+  const row = text => body.locator('p').filter({ hasText: text });
+  const grip = page.getByRole('button', { name: '拖动内容块' });
+  async function move(from, to, mode = 'gutter') {
+    await row(from).hover();
+    const g = await grip.boundingBox();
+    const r = await row(to).boundingBox();
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2, { steps: 25 });
+    if (mode === 'group') await page.keyboard.down('Shift');
+    await page.mouse.down();
+    const x = mode === 'gutter' ? g.x + g.width / 2
+      : mode === 'left' ? r.x + 8 : mode === 'right' ? r.x + r.width - 90 : r.x + r.width / 2;
+    await page.mouse.move(x, r.y + r.height * 0.8, { steps: 10 });
+    const ghost = page.locator('[data-drop-ghost]');
+    assert.equal((await ghost.locator('p').allTextContents()).join('') || await ghost.textContent(), mode === 'group' ? '另甲子甲另乙' : from);
+    await page.mouse.up();
+    if (mode === 'group') await page.keyboard.up('Shift');
+  }
+  const id = await row('子甲').getAttribute('data-block-id');
+  await move('子甲', '子乙');
+  assert.deepEqual(await body.locator('ul ul p').allTextContents(), ['子乙', '子甲']);
+  await move('子甲', '另甲', 'center');
+  await move('子乙', '父项', 'center');
+  assert.equal(await body.locator('ul ul').count(), 0);
+  assert.deepEqual(await body.locator(':scope > ul').first().locator('p').allTextContents(), ['父项', '子乙', '末项']);
+  await move('另甲', '结尾', 'group');
+  assert.equal(await row('子甲').getAttribute('data-block-id'), id);
+  assert.deepEqual((await body.locator('p').allTextContents()).slice(4, 8), ['结尾', '另甲', '子甲', '另乙']);
+  await move('编号甲', '编号乙');
+  assert.deepEqual(await body.locator('ol p').allTextContents(), ['编号乙', '编号甲']);
+  await move('完成', '待办');
+  assert.deepEqual(await body.locator('ul[data-type="taskList"] p').allTextContents(), ['待办', '完成']);
+  assert(await body.locator('input[type=checkbox]').last().isChecked());
+  await move('中间', '结尾', 'left');
+  await move('另乙', '编号甲', 'right');
+  assert.deepEqual(await body.locator('[data-column]').allTextContents(), ['中间', '结尾', '编号乙编号甲', '另乙']);
+}
+
 export async function testBlocks(a, preview) {
   const body = a.locator('.tiptap');
   await a.getByRole('button', { name: '新建', exact: true }).first().click();
@@ -121,6 +171,9 @@ export async function testBlocks(a, preview) {
   await grip.click();
   await a.keyboard.press('Alt+a');
   assert.match(await a.evaluate(() => window.getSelection().toString()), /段落甲[\s\S]*列表内容/);
+  await a.getByRole('button', { name: '新建', exact: true }).first().click();
+  await body.click();
+  await testListMoves(a);
   await a.getByRole('button', { name: '新建', exact: true }).first().click();
   await body.click();
   await a.keyboard.insertText('/table');

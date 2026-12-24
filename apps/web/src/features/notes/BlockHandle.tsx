@@ -12,7 +12,7 @@ import styles from './BlockEditor.module.css';
 type Side = 'before' | 'after' | 'left' | 'right';
 function gripCenter(item: HTMLElement, rect: DOMRect) {
   if (item.matches('hr')) return rect.top + rect.height / 2;
-  const line = item.matches('ul,ol,blockquote') ? item.querySelector('p') ?? item : item;
+  const line = item.matches('ul,ol,li,blockquote') ? item.querySelector('p') ?? item : item;
   const box = line === item ? rect : line.getBoundingClientRect();
   const style = getComputedStyle(line);
   const top = parseFloat(style.borderTopWidth) + parseFloat(style.paddingTop);
@@ -28,6 +28,13 @@ function position(editor: Editor, id: string) {
   });
   return result;
 }
+function outerBlock(editor: Editor, pos: number) {
+  const at = editor.state.doc.resolve(pos);
+  for (let d = at.depth; d > 0; d--) {
+    if (at.node(d).type.name === 'column') return at.before(d + 1);
+  }
+  return at.before(1);
+}
 function adjust(editor: Editor, id: string, delta: number) {
   const pos = position(editor, id);
   if (pos < 0) return;
@@ -41,13 +48,21 @@ function move(editor: Editor, id: string, to: string, side: Side) {
     dst = position(editor, to);
   if (src < 0 || dst < 0 || src === dst) return;
   const { state, view } = editor;
-  const source = state.doc.nodeAt(src)!,
-    target = state.doc.nodeAt(dst)!;
-  if ((src < dst && dst < src + source.nodeSize) || (dst < src && src < dst + target.nodeSize)) return;
+  const row = state.doc.nodeAt(src)!;
+  const from = state.doc.resolve(src);
+  const list = ['listItem', 'taskItem'].includes(row.type.name) ? from.parent : null;
+  const intoList = list && state.doc.nodeAt(dst)!.type === row.type;
+  // Remove the last item's wrapper too, so the schema never fills it with a blank row.
+  const cut = list?.childCount === 1 ? from.before() : src;
+  const end = cut + state.doc.nodeAt(cut)!.nodeSize;
+  if (dst >= cut && dst < end) return;
+  let source = row;
+  if (list && !intoList)
+    source = cut !== src ? list : list.type.create({ ...list.attrs, blockId: null }, row);
   const tr = state.tr;
-  if (!unwrapLastColumn(tr, src)) tr.delete(src, src + source.nodeSize);
+  if (!unwrapLastColumn(tr, cut)) tr.delete(cut, end);
   let at = tr.mapping.map(dst);
-  if (tr.doc.nodeAt(at) !== target) {
+  if (tr.doc.nodeAt(at)?.attrs.blockId !== to) {
     at = -1;
     tr.doc.descendants((n, pos) => {
       if (n.attrs.blockId === to) at = pos;
@@ -55,6 +70,7 @@ function move(editor: Editor, id: string, to: string, side: Side) {
     });
     if (at < 0) return;
   }
+  const target = tr.doc.nodeAt(at)!;
   if (side === 'left' || side === 'right') {
     if (
       state.doc.resolve(dst).depth !== 0 ||
@@ -89,7 +105,8 @@ export function BlockHandle({
   const picker = useBlockPicker((item) => {
     const id = target.current;
     if (!id) return;
-    const pos = position(editor, id);
+    const found = position(editor, id);
+    const pos = found < 0 ? -1 : outerBlock(editor, found);
     const node = pos < 0 ? null : editor.state.doc.nodeAt(pos);
     if (!node) return;
     const after = pos + node.nodeSize;
@@ -125,12 +142,13 @@ export function BlockHandle({
     }
   }
   const selectedPos = selected ? position(editor, selected) : -1;
-  const inColumns = selectedPos >= 0 && editor.state.doc.resolve(selectedPos).parent.type.name === 'column';
+  const inColumns = selectedPos >= 0 && editor.state.doc.resolve(outerBlock(editor, selectedPos)).parent.type.name === 'column';
   function insertDivider() {
     const pos = position(editor, selected);
     if (pos < 0) return;
     const { doc } = editor.state;
-    const after = pos + doc.nodeAt(pos)!.nodeSize;
+    const block = outerBlock(editor, pos);
+    const after = block + doc.nodeAt(block)!.nodeSize;
     const blocks = [{ type: 'horizontalRule' }];
     if (!doc.resolve(after).nodeAfter) blocks.push({ type: 'paragraph' });
     editor.chain().focus().insertContentAt(after, blocks).run();
@@ -197,7 +215,8 @@ export function BlockHandle({
       }
       const source = copies.get(active),
         dest = copies.get(item);
-      if (!source || !dest || (!same && (source.contains(dest) || dest.contains(source)))) return clear();
+      if (!source || !dest || (!same && source.contains(dest))) return clear();
+      if (!same && dest.contains(source) && !dest.matches('li,ul,ol')) return clear();
       lastDrop = key;
       source.dataset.dropGhost = '';
       if (same) {
@@ -214,7 +233,20 @@ export function BlockHandle({
         return;
       }
       const slot = document.createComment('source');
-      source.replaceWith(slot);
+      const list = source.matches('li') ? source.parentElement : null;
+      const cut = list?.childElementCount === 1 ? list : source;
+      if (cut.contains(dest)) return clear();
+      cut.replaceWith(slot);
+      let moving = source;
+      if (list && !dest.matches('li')) {
+        moving = cut === list ? list : list.cloneNode(false) as HTMLElement;
+        moving.append(source);
+      }
+      const restoreSource = () => {
+        if (cut === list) list.append(source);
+        else if (moving !== source) moving.remove();
+        slot.replaceWith(cut);
+      };
       const parent = slot.parentElement;
       let restoreColumns = () => {};
       if (parent?.hasAttribute('data-column') && !parent.childElementCount) {
@@ -232,7 +264,7 @@ export function BlockHandle({
         const pair = document.createElement('div');
         pair.dataset.columns = '';
         dest.replaceWith(pair);
-        for (const child of side === 'left' ? [source, dest] : [dest, source]) {
+        for (const child of side === 'left' ? [moving, dest] : [dest, moving]) {
           const cell = document.createElement('div');
           cell.dataset.column = '';
           cell.append(child);
@@ -240,14 +272,14 @@ export function BlockHandle({
         }
         restore = () => {
           pair.replaceWith(dest);
-          slot.replaceWith(source);
+          restoreSource();
           restoreColumns();
         };
       } else {
-        if (side === 'before') dest.before(source);
-        else dest.after(source);
+        if (side === 'before') dest.before(moving);
+        else dest.after(moving);
         restore = () => {
-          slot.replaceWith(source);
+          restoreSource();
           restoreColumns();
         };
       }
@@ -271,9 +303,14 @@ export function BlockHandle({
       plus.hidden = true;
       document.body.style.removeProperty('user-select');
     }
-    function block(el: Element | null) {
+    function block(el: Element | null, rows = false) {
       const item = el?.closest<HTMLElement>('.tiptap > *,[data-column] > *');
-      return item && root?.contains(item) ? item : undefined;
+      if (!item || !root?.contains(item)) return;
+      if (rows && item.matches('ul,ol')) {
+        const row = el?.closest<HTMLElement>('li');
+        if (row && item.contains(row)) return row;
+      }
+      return item;
     }
     function idOf(item: HTMLElement) {
       if (item.dataset.blockId) return item.dataset.blockId;
@@ -287,17 +324,24 @@ export function BlockHandle({
     function hover(e: PointerEvent) {
       pin();
       if (opened.current || drag || grip.contains(e.target as Element)) return;
-      const item = block(e.target as Element);
+      if (plus.contains(e.target as Element)) return;
+      // Crossing the marker or the parent's padding must not switch the active row.
+      if (active?.matches('li') && active.isConnected && !grip.hidden) {
+        const button = grip.getBoundingClientRect();
+        if (e.clientY >= button.top && e.clientY <= button.bottom &&
+            e.clientX >= button.left && e.clientX < active.getBoundingClientRect().left) return;
+      }
+      const item = block(e.target as Element, true);
       if (!item) return;
       const rect = item.getBoundingClientRect(),
         base = host.getBoundingClientRect();
       active = item;
       target.current = idOf(item) ?? '';
+      grip.hidden = false;
       const top = gripCenter(item, rect) - base.top - grip.offsetHeight / 2;
       const min = 2 - base.left;
-      const space = rect.left - base.left;
+      const space = (item.matches('li') ? item.parentElement!.getBoundingClientRect().left : rect.left) - base.left;
       const gripLeft = Math.max(min, space - 30);
-      grip.hidden = false;
       grip.style.top = top + 'px';
       grip.style.left = gripLeft + 'px';
       plus.hidden = false;
@@ -306,6 +350,7 @@ export function BlockHandle({
     }
     function down(e: PointerEvent) {
       if (!active || e.button !== 0) return;
+      if (e.shiftKey) active = block(active) ?? active;
       const id = idOf(active);
       if (!id) return;
       e.preventDefault();
@@ -319,12 +364,17 @@ export function BlockHandle({
       if (!drag) return;
       if (!active || Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return clear();
       const bounds = active.getBoundingClientRect();
-      const gutter = Math.abs(e.clientX - drag.x) < 32 || e.clientX < bounds.left;
-      const px = gutter ? bounds.left + Math.min(12, bounds.width / 2) : e.clientX;
-      let item = block(document.elementFromPoint(px, e.clientY));
+      const gutter = Math.abs(e.clientX - drag.x) < 12 ||
+        e.clientX < Math.min(drag.x, bounds.left - 12);
+      const listRow = active.matches('li');
+      const area = root!.getBoundingClientRect();
+      const px = gutter
+        ? bounds.left + Math.min(12, bounds.width / 2)
+        : Math.max(area.left + 2, Math.min(area.right - 2, e.clientX));
+      let item = block(document.elementFromPoint(px, e.clientY), listRow);
       const parent = active.parentElement;
-      if (!item && parent && px >= bounds.left && px <= bounds.right) {
-        const rows = parent.children;
+      if (!item && parent && px >= area.left && px <= area.right) {
+        const rows = (listRow ? root! : parent).children;
         let lo = 0,
           hi = rows.length;
         while (lo < hi) {
@@ -343,26 +393,29 @@ export function BlockHandle({
         );
       }
       if (!item) return clear();
-      const r = item.getBoundingClientRect();
-      const edge =
-        !gutter &&
-        item.parentElement === root &&
-        !item.hasAttribute('data-columns') &&
-        !active.hasAttribute('data-columns')
-          ? Math.min(64, r.width * 0.14)
-          : 0;
-      side =
-        item !== active && edge && px < r.left + edge
-          ? 'left'
-          : item !== active && edge && px > r.right - edge
-            ? 'right'
-            : gutter && item !== active && item.parentElement === parent
-              ? r.top < bounds.top
-                ? 'before'
-                : 'after'
-              : e.clientY < r.top + r.height / 2
-                ? 'before'
-                : 'after';
+      const outer = block(item)!;
+      const box = outer.getBoundingClientRect();
+      const compatible = item.matches('li') &&
+        item.parentElement!.dataset.type === parent?.dataset.type;
+      if (!compatible) item = outer;
+      // Keep a small exit margin once a side preview is visible.
+      const edge = Math.min(140, box.width * 0.23);
+      const sticky = targetId === idOf(outer) ? 18 : 0;
+      const split = !gutter && outer !== block(active) && outer.parentElement === root &&
+        !outer.hasAttribute('data-columns') && !active.hasAttribute('data-columns');
+      if (split && px < box.left + edge + (side === 'left' ? sticky : 0)) {
+        side = 'left';
+        item = outer;
+      } else if (split && px > box.right - edge - (side === 'right' ? sticky : 0)) {
+        side = 'right';
+        item = outer;
+      } else {
+        const r = item.getBoundingClientRect();
+        const middle = item.matches('li') ? gripCenter(item, r) : r.top + r.height / 2;
+        const before = gutter && item !== active && item.parentElement === parent
+          ? r.top < bounds.top : e.clientY < middle;
+        side = before ? 'before' : 'after';
+      }
       targetId = idOf(item);
       const delta = e.clientX - drag.x;
       show(item, indent(+(item.dataset.indent ?? 0) + (Math.abs(delta) > 14 ? Math.round(delta / 24) : 0)));
@@ -424,7 +477,7 @@ export function BlockHandle({
         editor.state.selection.$from.depth === 0
       )
         return;
-      const dom = editor.view.nodeDOM(editor.state.selection.$from.before(1));
+      const dom = editor.view.nodeDOM(editor.state.selection.$from.before());
       if (dom instanceof HTMLElement) hover({ target: dom } as unknown as PointerEvent);
     }
     function dismissMenu() {
@@ -529,7 +582,7 @@ export function BlockHandle({
           hidden
           type="button"
           aria-label="拖动内容块"
-          title="点击选中块 · Delete 删除 · Alt+A 扩选 · 上下移动 · 水平拖动缩进 · 拖到另一块左右边缘分栏"
+          title="Shift 拖动整组列表 · 点击选中块 · Delete 删除 · Alt+A 扩选 · 上下移动 · 水平拖动缩进 · 拖到另一块左右边缘分栏"
           className={styles.grip}
         >
           <GripVertical size={16} />
