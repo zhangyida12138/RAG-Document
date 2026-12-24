@@ -6,9 +6,18 @@ body { margin: 0; }
   align-items: center;
   justify-content: center;
   gap: 10px;
-  min-height: 100dvh;
   color: var(--app-muted, light-dark(#696962, #b4b7c0));
   font: 14px/1.5 system-ui, sans-serif;
+}
+/* Keep the book anchored while the sidebar, document title and editor mount. */
+.page-loading:not(.compact) {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  pointer-events: none;
+  user-select: none;
 }
 .page-loading::before {
   content: '';

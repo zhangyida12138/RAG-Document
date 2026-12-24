@@ -71,7 +71,30 @@ try {
   assert.equal(await page.title(), '回收站');
   await page.getByRole('link', { name: '我的知识库' }).click();
   await menu.waitFor();
+  // Hold each response until the loader has been measured, even on a fast local server.
+  const hold = async path => {
+    const gate = Promise.withResolvers();
+    await page.route(origin + path, async route => {
+      await gate.promise;
+      await route.continue();
+    });
+    return gate.resolve;
+  };
+  const releaseSpace = await hold('/api/spaces');
+  const releaseList = await hold('/api/notes');
+  const loadingBox = () => page.locator('.page-loading').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    const icon = getComputedStyle(el, '::before');
+    return [rect.x + rect.width / 2, rect.y + rect.height / 2, icon.width, icon.height];
+  });
   await page.getByRole('link', { name: b.title }).click();
+  await page.waitForURL(origin + '/#' + b.id);
+  const workspaceBox = await loadingBox();
+  releaseSpace();
+  await page.locator('[aria-label="正在载入文档"] .page-loading').waitFor();
+  const editorBox = await loadingBox();
+  releaseList();
+  assert.deepEqual(editorBox, workspaceBox);
   await page.locator('.tiptap').waitFor();
   assert.equal(await page.title(), b.title);
   assert.equal(await documentStart(), initialStart);

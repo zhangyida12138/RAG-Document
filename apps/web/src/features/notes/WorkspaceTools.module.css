@@ -25,6 +25,8 @@
 .tab span { max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .panes { display:flex; flex:1; min-height:0; min-width:0; }
 .primary { flex:1; display:flex; flex-direction:column; min-width:0; }
+.primary:has(+ .secondary) { position: relative; }
+.primary:has(+ .secondary) :global(.page-loading) { position: absolute; }
 .secondary { width:50%; border-left:1px solid var(--app-surface-border); display:flex; flex-direction:column; }
 .secondary iframe { border:0; flex:1; width:100%; min-height:0; }
 @media(max-width: 62em) {

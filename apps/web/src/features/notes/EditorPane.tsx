@@ -119,7 +119,7 @@ export function EditorPane({
         <div className={classes.editorInner}>
           <Skeleton height={34} width="45%" radius="sm" />
           <Skeleton height={18} width="30%" radius="sm" />
-          <PageLoading compact />
+          <PageLoading />
         </div>
       </section>
     );
@@ -248,7 +248,7 @@ export function EditorPane({
 
           <ErrorMessage text={saveStatus === "error" ? (saveError || "保存失败") + " 内容仍保留在编辑区。" : null} />
 
-          <Suspense fallback={<PageLoading compact />}>
+          <Suspense fallback={<PageLoading />}>
             {live.blocked ? (
               <Stack align="flex-start">
                 <ErrorMessage text={live.status} />
@@ -258,7 +258,7 @@ export function EditorPane({
                 </Group>
               </Stack>
             ) : draft.liveId && !live.room ? (
-              <PageLoading compact />
+              <PageLoading />
             ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (
               <MarkdownPage noteId={noteId} doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
                 readOnly={!!readOnly || !can('edit') || live.room?.role === 'reader'}
