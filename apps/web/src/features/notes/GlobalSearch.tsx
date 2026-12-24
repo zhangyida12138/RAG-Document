@@ -31,7 +31,7 @@ export function GlobalSearch({ doc, defaults }: { doc: UseDocumentResult; defaul
       } finally {
         if (active) setLoading(false);
       }
-    }, cursor ? 0 : 250);
+    }, cursor ? 0 : 140);
     return () => { active = false; clearTimeout(timer); };
   }, [query, cursor]);
 
@@ -60,7 +60,8 @@ export function GlobalSearch({ doc, defaults }: { doc: UseDocumentResult; defaul
       <Stack gap={3} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
         <Text size="xs" c="dimmed">{hit.space || '个人空间'}</Text>
         <Highlight size="sm" fw={600} highlight={query}>{[hit.name, hit.name !== hit.title && hit.title].filter(Boolean).join(' · ')}</Highlight>
-        {hit.snippet && <Highlight size="sm" highlight={query}>{hit.snippet}</Highlight>}
+        {hit.preview && <Text size="sm" c="dimmed" lineClamp={3}>{hit.preview}</Text>}
+        {hit.snippet && <Highlight size="sm" lineClamp={3} c="dimmed" highlight={query}>{hit.snippet}</Highlight>}
       </Stack>
     ),
   }));
@@ -68,7 +69,7 @@ export function GlobalSearch({ doc, defaults }: { doc: UseDocumentResult; defaul
     id: 'more', label: loading ? '搜索中…' : '加载更多结果', closeSpotlightOnTrigger: false,
     onClick: () => { if (!loading) { setLoading(true); setCursor(results.cursor!); } },
   });
-  return <Spotlight shortcut={null} scrollable maxHeight="60vh"
+  return <Spotlight size="lg" shortcut={null} scrollable maxHeight="60vh"
     searchProps={{ placeholder: '搜索所有空间的文档标题和正文', maxLength: 200, 'aria-label': '全局搜索' }}
     query={input} onQueryChange={value => {
       setInput(value);

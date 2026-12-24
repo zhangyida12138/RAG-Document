@@ -13,7 +13,8 @@ import { treeOwner, insertNode, moveNode } from './nodes.ts';
 
 const user =
   `id,email,password_hash AS passwordHash,display_name AS displayName,status,created_at AS createdAt,updated_at AS updatedAt,
-  (SELECT avatar_key FROM user_avatars WHERE user_id=users.id) AS avatarKey`;
+  (SELECT avatar_key FROM user_avatars WHERE user_id=users.id) AS avatarKey,
+  (SELECT bio FROM user_profiles WHERE user_id=users.id) AS bio`;
 const session = `id,user_id AS userId,token_digest AS tokenDigest,device_label AS deviceLabel,
   user_agent AS userAgent,created_at AS createdAt,last_used_at AS lastUsedAt,
   expires_at AS expiresAt,revoked_at AS revokedAt`;

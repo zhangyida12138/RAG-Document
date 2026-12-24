@@ -1,3 +1,4 @@
+import { Eye, EyeOff, Maximize2, Minimize2 } from 'lucide-react';
 import { layerActions, moveLayers, orderedShapes, type LayerAction } from './boardLayers.ts';
 import { bindFind } from './findCommands.ts';
 import { FindRow } from './FindPanel.tsx';
@@ -21,7 +22,6 @@ import {
   Menu,
   Tooltip,
   NumberInput,
-  FileButton,
   Text,
 } from '@mantine/core';
 import {
@@ -116,6 +116,7 @@ type Control = {
   duplicate: () => void;
   image: (file: File, p?: Point) => void;
   reset: () => void;
+  style: (field:'opacity'|'strokeWidth', value:number)=>void;
   changeColor: (value: string, field?: "color"|"fillColor"|"textColor") => void;
 };
 const normalize = (n: number) => ((Math.round(n) % 360) + 360) % 360;
@@ -153,7 +154,7 @@ function Icon({
         size={32}
         radius="md"
         variant={active ? 'light' : 'subtle'}
-        color={active ? 'blue' : 'gray'}
+        color={active ? 'brand' : 'gray'}
         onClick={action}
       >
         {children}
@@ -173,6 +174,18 @@ export default function Board({
   noteId?: string;
   boardId?: string;
 }) {
+  const [clean,setClean] = useState(false);
+  const [expanded,setExpanded] = useState(false);
+  useEffect(()=>{
+    if(!expanded && !clean)return;
+    function escape(e: KeyboardEvent){
+      if(e.key !== 'Escape' || e.isComposing || (e.target instanceof HTMLElement && e.target.closest('textarea,input,[contenteditable=true]')) || document.querySelector('[role="menu"]')) return;
+      e.preventDefault(); e.stopImmediatePropagation();
+      if(clean) setClean(false);else setExpanded(false);
+    }
+    window.addEventListener('keydown',escape,true);
+    return ()=>window.removeEventListener('keydown',escape,true);
+  },[clean,expanded]);
   const dark = useComputedColorScheme('light') === 'dark';
   const refreshTheme = useRef<(() => void) | null>(null);
   useEffect(() => { refreshTheme.current?.(); }, [dark]);
@@ -182,7 +195,7 @@ export default function Board({
   const mini = useRef<HTMLCanvasElement>(null);
   const [branchCount, setBranchCount] = useState(0);
   const [count, setCount] = useState(0);
-  const importButton = useRef<HTMLButtonElement>(null);
+  const importButton = useRef<HTMLInputElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>('选择'),
     [color, setColor] = useState('#1664d9'),
@@ -710,6 +723,10 @@ export default function Board({
         drag = pan = undefined;
         select();
       },
+      style: (field,value) => {
+        const s=shapes.get(active);
+        if(s) shapes.set(active,{ ...s, [field]:value });
+      },
       changeColor: (value, field="color") =>
         doc.transact(() => {
           for (const id of selection) {
@@ -1125,7 +1142,7 @@ export default function Board({
     setEditing(undefined);
   }
   return (
-    <div className={styles.board}>
+    <div className={styles.board} data-clean={clean || undefined} data-expanded={expanded || undefined}>
       {!readOnly && (
         <Menu opened={!!layerMenu} onClose={() => setLayerMenu(undefined)}
           shadow="md" width={152} position="bottom-start" offset={0} zIndex={340}>
@@ -1162,28 +1179,15 @@ export default function Board({
               </Icon>
             ))}
             <span className={styles.line} />
-            <FileButton
-              accept="image/png,image/jpeg,image/webp"
-              onChange={(f) => {
-                if (f) control.current?.image(f);
-              }}
-            >
-              {(props) => (
-                <ActionIcon
-                  {...props}
-                  size={32}
-                  color="gray"
-                  variant="subtle"
-                  aria-label="导入图片"
-                  ref={importButton}
-                  aria-keyshortcuts="0"
-                  title="导入图片 · 0"
-                >
-                  <ImagePlus size={18} />
-                  <span aria-hidden className={styles.shortcut}>0</span>
-                </ActionIcon>
-              )}
-            </FileButton>
+            <input ref={importButton} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={e=>{
+              const file=e.currentTarget.files?.[0];
+              e.currentTarget.value='';
+              if(file)control.current?.image(file);
+            }}/>
+            <ActionIcon size={36} color="gray" variant="subtle" aria-label="导入图片" aria-keyshortcuts="0"
+              title="导入图片 · 0" onClick={()=>importButton.current?.click()}>
+              <ImagePlus size={18}/><span aria-hidden className={styles.shortcut}>0</span>
+            </ActionIcon>
             <InkMenu compact label={selected?.tool === '文字' ? '文字颜色' : '画笔与描边颜色'}
               value={selected?.color ?? color}
               onChange={next => {
@@ -1191,26 +1195,6 @@ export default function Board({
                 control.current?.changeColor(next);
               }} />
             <span className={styles.line} />
-            <Icon name="撤销" historyKeys="Control+Z Meta+Z" action={() => control.current?.undo()}>
-              <Undo2 size={17} />
-            </Icon>
-            <Icon name="重做" historyKeys="Control+Y Control+Shift+Z Meta+Shift+Z" action={() => control.current?.redo()}>
-              <Redo2 size={17} />
-            </Icon>
-          </div>
-          <div className={styles.quick}>
-            {diagrams.map(([name, Symbol]) => (
-              <Button
-                key={name}
-                variant="subtle"
-                color="gray"
-                size="compact-xs"
-                leftSection={<Symbol size={15} />}
-                onClick={() => control.current?.insert(name)}
-              >
-                {name}
-              </Button>
-            ))}
           </div>
           <Menu position="bottom-end" shadow="md" width={190} zIndex={310}>
             <Menu.Target>
@@ -1268,6 +1252,15 @@ export default function Board({
         )}
         {count === 1 && selected && !readOnly && tool === '选择' && (
           <div className={styles.properties}>
+            {selected.tool !== '图片' && selected.tool !== '文字' && selected.tool !== '时序图' &&
+              <label>线宽<select aria-label="线宽" value={selected.strokeWidth ?? 2.4}
+                onChange={e=>control.current?.style('strokeWidth',Number(e.target.value))}>
+                {[1,2,2.4,4,6,8,12].map(n=><option key={n} value={n}>{n} px</option>)}
+              </select></label>}
+            <label>不透明度<select aria-label="不透明度" value={selected.opacity ?? 1}
+              onChange={e=>control.current?.style('opacity',Number(e.target.value))}>
+              {[1,.9,.75,.5,.25,.1].map(n=><option key={n} value={n}>{n*100}%</option>)}
+            </select></label>
             {editable && selected.tool !== '连接' && selected.tool !== '时序图' && selected.tool !== '文字' && <>
               <InkMenu label="填充" value={selected.fillColor ??
                 (selected.tool === '便签' ? '#fff2a8' : selected.tool === '主题' ? selected.color : '#ffffff')}
@@ -1350,6 +1343,14 @@ export default function Board({
             {(selected ? '选择终点 · 点击此处取消' : '拖动连线或依次点击两个节点 · 点击此处取消')}
           </button>
         )}
+        {!readOnly && <div className={styles.history}>
+            <Icon name="撤销" historyKeys="Control+Z Meta+Z" action={() => control.current?.undo()}>
+              <Undo2 size={17} />
+            </Icon>
+            <Icon name="重做" historyKeys="Control+Y Control+Shift+Z Meta+Shift+Z" action={() => control.current?.redo()}>
+              <Redo2 size={17} />
+            </Icon>
+        </div>}
         <div className={styles.zoom}>
           <Icon name="缩小" action={() => control.current?.zoom(0.8)}>
             <Minus size={16} />
@@ -1369,6 +1370,12 @@ export default function Board({
           <span className={styles.line} />
           <Icon name="适合画布" shortcut="F" action={() => control.current?.fit()}>
             <Scan size={16} />
+          </Icon>
+          {!boardId && <Icon name={expanded?'退出全屏':'全屏画板'} action={()=>setExpanded(!expanded)}>
+            {expanded?<Minimize2 size={16}/>:<Maximize2 size={16}/>}
+          </Icon>}
+          <Icon name={clean?'显示工具栏':'隐藏工具栏'} action={()=>setClean(!clean)}>
+            {clean?<Eye size={16}/>:<EyeOff size={16}/>}
           </Icon>
         </div>
       </div>

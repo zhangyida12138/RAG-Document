@@ -27,6 +27,8 @@ export type Shape = Point & {
   w: number;
   h: number;
   color: string;
+  strokeWidth?: number;
+  opacity?: number;
   fillColor?: string;
   textColor?: string;
   points: Point[];
@@ -278,7 +280,8 @@ export function paintLink(
   c.beginPath();
   c.moveTo(a.x, a.y);
   c.strokeStyle = selected ? '#007aff' : s.color;
-  c.lineWidth = selected ? 3.6 : 2;
+  c.globalAlpha *= s.opacity ?? 1;
+  c.lineWidth = selected ? (s.strokeWidth ?? 2) + 1.6 : (s.strokeWidth ?? 2);
   if (s.route === '分支') c.bezierCurveTo(b.x, b.y, d.x, d.y, e.x, e.y);
   else {
     for (const p of pts) c.lineTo(p.x, p.y);
@@ -311,7 +314,8 @@ export function paint(c: CanvasRenderingContext2D, s: Shape, image?: HTMLImageEl
   }
   c.strokeStyle = color;
   c.fillStyle = color;
-  c.lineWidth = 2.4;
+  c.globalAlpha *= s.opacity ?? 1;
+  c.lineWidth = s.strokeWidth ?? 2.4;
   c.beginPath();
   if (tool === '时序图' && s.sequence) {
     const base = sequenceSize(s.sequence);

@@ -72,6 +72,11 @@ export async function clipboard(a) {
   }
   await row('丙').click();
   await press('End');
+  // End changes the DOM selection before ProseMirror receives selectionchange.
+  await a.waitForFunction(() => {
+    const selection = document.querySelector('.tiptap').editor.state.selection;
+    return selection.empty && selection.$from.parent.textContent === '丙' && selection.$from.parentOffset === 1;
+  });
   await paste(data);
   await expectNested(5);
   const parent = second.locator(':scope > li').nth(1);

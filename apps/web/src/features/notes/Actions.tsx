@@ -1,20 +1,21 @@
 import { message } from '../../components/message.tsx';
-import { Profile } from './Profile.tsx';
-import { AccountPassword } from './AccountPassword.tsx';
-import { Sun, Moon, Monitor, Check, Library, KeyRound, LogOut, ArrowLeftRight, Type } from 'lucide-react';
-import { FontSettings } from './Fonts.tsx';
+import { SettingsCenter, type Page } from './SettingsCenter.tsx';
+import { Library, ArrowLeftRight } from 'lucide-react';
+import { Portal } from '@mantine/core';
+import { useSession } from '../auth/session.tsx';
+import { avatarUrl } from './Profile.tsx';
+import { Avatar } from '@mantine/core';
+import ui from './WorkspaceTools.module.css';
+import { rememberDeletion } from './UndoArchive.tsx';
 import { ArticleMenu } from './ArticleMenu.tsx';
-import { OtherLogin } from '../auth/OtherLogin.tsx';
 import { useCan } from './permissions.ts';
 import { ExportPanel } from './ExportPanel.tsx';
-import { ActionIcon, Tabs, useMantineColorScheme } from '@mantine/core';
+import { ActionIcon, Tabs } from '@mantine/core';
 import {
-  UserRound,
   Search,
   Settings,
   Share2,
   Trash2,
-  MonitorSmartphone,
   Link2,
   Ellipsis,
   Shield,
@@ -38,8 +39,7 @@ type Data = {
   devices?: { id: string; agent: string; lastUsed: string; currentDevice: number }[];
 };
 type Panel =
-  '个人资料' | '字体管理' | '绑定手机号' |
-  '修改密码' | '管理空间成员' | '导入' | '导出' | '共享文档' | '会话与设备' | '移入回收站';
+  Page | '管理空间成员' | '导入' | '导出' | '共享文档' | '会话与设备' | '移入回收站';
 export function Actions({
   doc,
   spaces,
@@ -59,7 +59,9 @@ export function Actions({
   const [email, setEmail] = useState('');
   const [role, setRole] = useState('reader');
   const [busy, setBusy] = useState(false);
-  const { colorScheme, setColorScheme } = useMantineColorScheme();
+  const { state } = useSession();
+  const user = state.status === 'authenticated' ? state.user : undefined;
+  const settings = panel && panel !== '管理空间成员' && panel !== '导入' && panel !== '导出' && panel !== '共享文档' && panel !== '移入回收站' ? panel : null;
   const manage = panel === '管理空间成员';
   const readOnly = !!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader');
   const can = useCan();
@@ -107,6 +109,7 @@ export function Actions({
       setCode('');
       setData(result);
       setEmail('');
+      if (panel === '移入回收站' && doc.activeId) rememberDeletion(doc.activeId);
       if (panel === '移入回收站' || (panel === '会话与设备' && !result.devices?.some((d) => d.currentDevice)))
         location.reload();
     } catch (e) {
@@ -134,7 +137,7 @@ export function Actions({
     function key(e: KeyboardEvent) {
       if (e.isComposing || panel || !can('read') || e.altKey || !(e.metaKey || e.ctrlKey)) return;
       const key = e.code?.match(/^Key([FH])$/)?.[1]?.toLowerCase() ?? e.key.toLowerCase();
-      const global = key === 'f' && e.shiftKey;
+      const global = (key === 'f' && e.shiftKey) || (key === 'k' && !e.shiftKey);
       if (!global && (!doc.activeId || e.shiftKey || (key !== 'f' && (key !== 'h' || current?.board)))) return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -151,6 +154,7 @@ export function Actions({
 
   return (
     <>
+      <Portal target="#workspace-nav">
       <Spaces
         spaces={spaces}
         onManage={() => {
@@ -159,16 +163,11 @@ export function Actions({
         }}
       />
       {can('read') && (
-        <ActionIcon
-          variant="subtle"
-          color="gray"
-          title="全局搜索 (Ctrl + Shift + F)"
-          aria-label="全局搜索"
-          onClick={spotlight.open}
-        >
-          <Search size={17} />
-        </ActionIcon>
+        <button className={ui.nav} aria-label="全局搜索" onClick={spotlight.open}>
+          <Search size={16}/>搜索文档 <kbd>Ctrl K</kbd>
+        </button>
       )}
+      </Portal>
       <GlobalSearch doc={doc} defaults={[
           ...(canCreate
             ? [
@@ -187,47 +186,14 @@ export function Actions({
         ]}
       />
 
-      <Menu position="bottom-end" width={212} shadow="md" radius="md">
-        <Menu.Target>
-          <ActionIcon variant="subtle" color="gray" title="设置" aria-label="设置">
-            <Settings size={17} />
-          </ActionIcon>
-        </Menu.Target>
-        <Menu.Dropdown>
-          <Menu.Item leftSection={<UserRound size={16} />} onClick={() => setPanel('个人资料')}>
-            个人资料
-          </Menu.Item>
-          <Menu.Divider />
-          <Menu.Label>外观</Menu.Label>
-          {([['light', '白天模式', Sun], ['dark', '夜间模式', Moon], ['auto', '跟随系统', Monitor]] as const)
-            .map(([mode, label, Icon]) => (
-              <Menu.Item key={mode} leftSection={<Icon size={16} />}
-                rightSection={colorScheme === mode ? <Check size={15} /> : null}
-                onClick={() => setColorScheme(mode)}>
-                {label}
-              </Menu.Item>
-            ))}
-          <Menu.Item leftSection={<Type size={16} />} onClick={() => setPanel('字体管理')}>
-            字体管理
-          </Menu.Item>
-          <Menu.Divider />
-          <Menu.Label>账号与安全</Menu.Label>
-          <Menu.Item leftSection={<MonitorSmartphone size={16} />} onClick={() => setPanel('绑定手机号')}>
-            绑定手机号
-          </Menu.Item>
-          <Menu.Item leftSection={<KeyRound size={16} />} onClick={() => setPanel('修改密码')}>
-            修改密码
-          </Menu.Item>
-          <Menu.Item leftSection={<MonitorSmartphone size={16} />} onClick={() => setPanel('会话与设备')}>
-            会话与设备
-          </Menu.Item>
-
-          <Menu.Divider />
-          <Menu.Item color="red" leftSection={<LogOut size={16} />} onClick={onLogout}>
-            退出登录
-          </Menu.Item>
-        </Menu.Dropdown>
-      </Menu>
+      <Portal target="#account-nav">
+        <button className={ui.nav} aria-label="设置" onClick={() => setPanel('个人资料')}>
+          <Avatar size={27} radius="xl" src={avatarUrl(user?.avatarKey)}>{Array.from(user?.displayName ?? '')[0]}</Avatar>
+          <span>{user?.displayName}</span><Settings size={16} style={{marginLeft:'auto'}}/>
+        </button>
+      </Portal>
+      {owner && can('share') && !spaceId && <ActionIcon visibleFrom="md" variant="subtle" color="gray"
+        aria-label="分享" title="分享" onClick={()=>{setRole('reader');setPanel('共享文档')}}><Share2 size={17}/></ActionIcon>}
       {(can('read') || admin) && (
         <Menu position="bottom-end" width={224} shadow="md" radius="md">
           <Menu.Target>
@@ -336,16 +302,12 @@ export function Actions({
         </Menu>
       )}
       <Modal
-        opened={!!panel && allowed}
+        opened={!!panel && allowed && !settings}
         onClose={close}
         title={(panel === '导入' || panel === '导出') && canImport && canExport ? '导入导出' : panel}
         centered
       >
         <Stack>
-          {panel === '字体管理' && <FontSettings />}
-          {panel === '绑定手机号' && <OtherLogin bind />}
-          {panel === '个人资料' && <Profile />}
-          {panel === '修改密码' && <AccountPassword />}
           {(manage || panel === '共享文档') && (
             <>
               {manage ? (
@@ -408,38 +370,6 @@ export function Actions({
               ))}
             </>
           )}
-          {panel === '会话与设备' && (
-            <>
-              {data.devices?.map((d) => (
-                <div key={d.id}>
-                  <Text size="sm">
-                    {d.currentDevice ? '当前设备' : '其他设备'} · {new Date(d.lastUsed).toLocaleString()}
-                  </Text>
-                  <Text size="xs" c="dimmed">
-                    {d.agent}
-                  </Text>
-                  <Button
-                    size="compact-sm"
-                    variant="subtle"
-                    onClick={() => {
-                      if (window.confirm('确认退出此设备？')) void change({ id: d.id });
-                    }}
-                  >
-                    退出此设备
-                  </Button>
-                </div>
-              ))}
-              <Button
-                color="red"
-                variant="light"
-                onClick={() => {
-                  if (window.confirm('确认退出所有设备，包括当前浏览器？')) void change({ id: 'all' });
-                }}
-              >
-                退出所有设备
-              </Button>
-            </>
-          )}
           {panel === '移入回收站' && (
             <>
               <Text>
@@ -483,6 +413,50 @@ export function Actions({
             </Tabs>
           )}
         </Stack>
+      </Modal>
+      <Modal opened={!!settings} title="设置" centered size={770} onClose={close}>
+        {settings && <SettingsCenter page={settings} select={p=>{if(!busy){close();setPanel(p)}}}
+          logout={()=>{close();onLogout()}}
+          spaces={<Spaces spaces={spaces} onManage={()=>{setRole('reader');setPanel('管理空间成员')}}/>}
+          data={<>
+            {can('read') && <Button component="a" href="/library" target="_blank" variant="light">我的知识库</Button>}
+            {can('restore') && <Button component="a" href="/trash" target="_blank" variant="light">回收站</Button>}
+            {(canImport || canExport) && <Button variant="light" onClick={()=>setPanel(canExport?'导出':'导入')}>导入导出</Button>}
+          </>}>
+          {panel === '会话与设备' && (
+            <>
+              {data.devices?.map((d) => (
+                <div key={d.id}>
+                  <Text size="sm">
+                    {d.currentDevice ? '当前设备' : '其他设备'} · {new Date(d.lastUsed).toLocaleString()}
+                  </Text>
+                  <Text size="xs" c="dimmed">
+                    {d.agent}
+                  </Text>
+                  <Button
+                    size="compact-sm"
+                    variant="subtle"
+                    onClick={() => {
+                      if (window.confirm('确认退出此设备？')) void change({ id: d.id });
+                    }}
+                  >
+                    退出此设备
+                  </Button>
+                </div>
+              ))}
+              <Button
+                color="red"
+                variant="light"
+                onClick={() => {
+                  if (window.confirm('确认退出所有设备，包括当前浏览器？')) void change({ id: 'all' });
+                }}
+              >
+                退出所有设备
+              </Button>
+            </>
+          )}
+
+        </SettingsCenter>}
       </Modal>
       <Modal
         opened={copyConfirmOpen}

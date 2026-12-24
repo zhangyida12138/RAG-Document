@@ -1,0 +1,15 @@
+.cover { height:clamp(95px,16vw,185px);border-radius:15px;margin-bottom:14px }
+.symbol {font-size:42px;line-height:1.2}
+.cover + .symbol{margin:-40px 0 6px 20px;position:relative}
+.decorate {transition:opacity 130ms;margin-left:-6px}
+@media(hover:hover){
+  .decoration:not(:hover):not(:focus-within):not(:has([aria-expanded=true])) .decorate{opacity:0}
+  .decoration:has(+ :hover) .decorate{opacity:1}
+}
+.mobile {position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-evenly;
+  padding:5px 3px calc(5px + env(safe-area-inset-bottom));box-shadow:var(--float-shadow);overflow:auto;
+  z-index:105;background:var(--app-surface);border-top:1px solid var(--app-surface-border)}
+.mobile button{flex:none}
+.viewer {height:68dvh;overflow:auto;overscroll-behavior:contain;background:var(--app-bg);border-radius:12px}
+.viewer img{display:block;margin:auto;max-width:none}
+

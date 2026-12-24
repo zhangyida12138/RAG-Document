@@ -50,7 +50,7 @@ try {
   const comment = async (p,text) => {
     await p.getByLabel('批注内容').fill(text);
     await button(p,'发表批注').click();
-    await p.getByText(text,{exact:true}).waitFor();
+    await p.getByRole('dialog').getByText(text,{exact:true}).waitFor();
   };
   for (const p of [a,b,r]) {
     await p.goto(origin+'/#'+note.id);
@@ -78,7 +78,7 @@ try {
   await button(a,'重新打开').click();
   await r.getByText('检查第二段').waitFor();
   await comment(r,'文章总体意见');
-  await b.getByText('文章总体意见').waitFor();
+  await b.getByRole('dialog').getByText('文章总体意见').waitFor();
   await button(b,'定位原文').click();
   await b.reload();
   await button(b,'批注').click();

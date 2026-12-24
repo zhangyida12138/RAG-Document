@@ -4,7 +4,10 @@ import { Modal } from '@mantine/core';
 import { Permissions, useCan } from '../features/notes/permissions.ts';
 import type { AccessPolicy, Permission } from '@ragdoc/contracts';
 import { Center, Loader, Button } from '@mantine/core';
-import { PanelLeft } from 'lucide-react';
+import { QuickLinks, useNavigation, TabsBar, SplitControl, SecondPane, embedded } from '../features/notes/Navigation.tsx';
+import { UndoArchive } from '../features/notes/UndoArchive.tsx';
+import ui from '../features/notes/WorkspaceTools.module.css';
+import { PanelLeft, Star, Maximize2, Minimize2, Ellipsis, Trash2 } from 'lucide-react';
 import { settleChanges } from '../features/notes/live.ts';
 import type { Space } from '../features/notes/Spaces.tsx';
 import { spaceId } from '../features/notes/api.ts';
@@ -12,11 +15,10 @@ import { ApiError, requestJson } from '../api/http.ts';
 import { Actions } from '../features/notes/Actions.tsx';
 import { useState, useEffect } from 'react';
 
-import { AppShell, ActionIcon, Drawer, Group, Text } from '@mantine/core';
+import { AppShell, ActionIcon, Group, Text } from '@mantine/core';
 import { useDisclosure, useMediaQuery, useLocalStorage } from '@mantine/hooks';
 
 import { logout } from '../api/auth.ts';
-import { PlusIcon } from '../components/icons.tsx';
 import { useSession } from '../features/auth/session.tsx';
 import { DocumentTree } from '../features/notes/DocumentTree.tsx';
 import { EditorPane } from '../features/notes/EditorPane.tsx';
@@ -99,6 +101,20 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
   const isMobile = useMediaQuery(MOBILE_QUERY);
 
   const doc = useDocument(can('read'));
+  const nav=useNavigation(doc);
+  const [focus,setFocus]=useState(false);
+  const [sheet,setSheet]=useState(false);
+  const active=nav.byId(doc.activeId??'');
+  useEffect(()=>{
+    function key(e:KeyboardEvent){
+      if(e.isComposing || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
+      if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.code==='Period'&&!embedded){e.preventDefault();setFocus(f=>!f)}
+      if(e.key==='Escape'){setSheet(false);drawerHandlers.close();setFocus(false)}
+    }
+    window.addEventListener('keydown',key);
+    return ()=>window.removeEventListener('keydown',key);
+  },[drawerHandlers]);
+  useEffect(()=>{setSheet(false);drawerHandlers.close()},[doc.activeId]);
   useEffect(() => {
     if (!can('read')) return;
     const channel = new BroadcastChannel('ragdoc.library');
@@ -133,7 +149,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
   async function handleSignOut() {
     setSigningOut(true);
     // 先把未保存的改动落库，再撤销会话，避免退出时丢掉最后一次输入
-    if (!(await doc.saveNow()) || !(await settleChanges())) {
+    if (!(await nav.flush()) || !(await doc.saveNow()) || !(await settleChanges())) {
       setSigningOut(false);
       message.error('仍有内容等待保存，请恢复网络后再退出。');
       return;
@@ -156,7 +172,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
       readOnly={readOnly}
       onPage={(title, content) => doc.createWith(title, content)}
       onChild={(id) => doc.createWith('无标题文档', '', id)}
-      beforeDelete={async () => (await doc.saveNow()) && (await settleChanges())}
+      beforeDelete={async () => (await nav.flush()) && (await doc.saveNow()) && (await settleChanges())}
       notes={doc.notes}
       activeId={doc.activeId}
       status={doc.listStatus}
@@ -186,65 +202,53 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
         </Group>
       </Modal>
       <AppShell
-        header={{ height: HEADER_HEIGHT }}
+        header={{ height: embedded ? 0 : HEADER_HEIGHT }}
         navbar={{
-          width: 'clamp(270px, ' + width + 'px, 60vw)',
+          width: isMobile ? 282 : 'clamp(270px, ' + width + 'px, 60vw)',
           breakpoint: 'md',
-          collapsed: { mobile: true, desktop: navbarCollapsed },
+          collapsed: { mobile: !drawerOpened || embedded, desktop: navbarCollapsed || focus || embedded },
         }}
         transitionDuration={resizing ? 0 : 200}
         padding={0}
       >
-        <AppShell.Header className={classes.header} withBorder={false}>
-          <Group
-            className={classes.headerInner}
-            px={isMobile ? 4 : 'sm'}
-            gap={isMobile ? 2 : 'sm'}
-            justify="space-between"
-            wrap="nowrap"
-          >
-            <Group gap={isMobile ? 4 : 10} wrap="nowrap">
-              <img src="/mark.svg" width={isMobile ? 22 : 28} alt="" />
-              <ActionIcon
-                variant="subtle"
-                color="gray"
-                onClick={toggleSidebar}
-                aria-label={sidebarOpen ? '收起文档侧栏' : '打开文档侧栏'}
-              >
-                <PanelLeft size={19} />
-              </ActionIcon>
-              <div id="save-feedback" className={classes.feedback} />
-            </Group>
-
-            <Group className={classes.headerCenter} gap={isMobile ? 0 : 4} wrap="nowrap">
-              <div id="comments" style={{ display: 'flex' }} />
-              <div id="edit-history" style={{ display: 'flex' }} />
-            </Group>
-
-            <Group gap={isMobile ? 0 : 4} wrap="nowrap">
-              <div id="readers" style={{ display: 'flex' }} />
-              <Publish doc={doc} />
-              {!readOnly && can('create') && (
-                <ActionIcon
-                  aria-label="新建"
-                  title="新建文档"
-                  variant="subtle"
-                  color="gray"
-                  disabled={readOnly}
-                  loading={doc.creating}
-                  onClick={doc.createDocument}
-                >
-                  <PlusIcon size={17} />
-                </ActionIcon>
-              )}
-
+        <AppShell.Header className={classes.header} withBorder={false} style={embedded?{display:'none'}:undefined}>
+          <div className={classes.headerInner}>
+            {!focus && <ActionIcon variant="subtle" color="gray" onClick={toggleSidebar}
+              aria-label={sidebarOpen ? '收起文档侧栏' : '打开文档侧栏'}><PanelLeft size={18}/></ActionIcon>}
+            <div className={classes.trail}>
+              {!isMobile && ancestors.map(n=><button key={n.id} disabled={n.folder} onClick={()=>doc.selectNote(n.id)}>{n.name||n.title}　/</button>)}
+              <Text size="sm" fw={550} truncate>{doc.draft?.title || active?.name || '工作区'}</Text>
+            </div>
+            <div id="save-feedback" className={classes.feedback}/>
+            <div style={{flex:1}}/>
+            <div id="readers" hidden={focus}/>
+            {focus && <ActionIcon aria-label="退出专注模式" variant="subtle" onClick={()=>setFocus(false)}><Minimize2 size={17}/></ActionIcon>}
+            {!focus && isMobile && <ActionIcon aria-label="文档操作" variant="subtle" color="gray" onClick={()=>setSheet(!sheet)}><Ellipsis size={20}/></ActionIcon>}
+            {isMobile && sheet && !focus && <button aria-label="关闭文档操作" className={classes.scrim} onClick={()=>setSheet(false)}/>}
+            <div className={classes.controls} data-sheet={sheet || undefined} hidden={focus} onClick={e=>{
+              if(isMobile && (e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('[aria-haspopup]')) setSheet(false);
+            }}>
+              {active && <ActionIcon variant="subtle" color="gray" aria-label={nav.stars.includes(active.id)?'取消收藏':'收藏文档'}
+                title="收藏文档" onClick={nav.toggleStar}><Star size={17} fill={nav.stars.includes(active.id)?'currentColor':'none'}/></ActionIcon>}
+              <div id="comments"/><div id="edit-history"/>
+              {!embedded && <SplitControl nav={nav}/>}
+              <ActionIcon variant="subtle" color="gray" title="专注模式" aria-label="专注模式" onClick={()=>setFocus(true)}><Maximize2 size={16}/></ActionIcon>
+              <Publish doc={doc}/>
               <Actions doc={doc} admin={admin} spaces={spaces} onLogout={() => setConfirm(true)} />
-            </Group>
-          </Group>
+            </div>
+          </div>
         </AppShell.Header>
-
-        <AppShell.Navbar className={classes.navbar} p="sm">
-          {isMobile ? null : tree}
+        {isMobile && drawerOpened && <button className={classes.backdrop} aria-label="关闭侧栏" onClick={drawerHandlers.close}/>}
+        <AppShell.Navbar className={classes.navbar} p="sm" inert={!sidebarOpen || focus || embedded}>
+          <div className={classes.navTop}>
+            <div id="workspace-nav" className={classes.space}><img src="/mark.svg" alt="" width={26}/></div>
+            {can('read') && <QuickLinks nav={nav} doc={doc} create={!readOnly && can('create')} go={drawerHandlers.close}/>}
+          </div>
+          <div className={classes.tree}>{tree}</div>
+          <div className={classes.bottom}>
+            {can('read') && can('restore') && <a className={ui.nav} href="/trash" target="_blank" rel="noopener"><Trash2 size={16}/>回收站</a>}
+            <div id="account-nav"/>
+          </div>
           <div role="separator" aria-label="调整侧栏宽度" aria-orientation="vertical"
             className={classes.resize}
             onPointerDown={e => {
@@ -262,6 +266,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
 
         <AppShell.Main style={{ height: '100dvh', minHeight: '100dvh', overflow: 'hidden' }}>
           <div className={classes.mainInner}>
+            {!focus && <TabsBar nav={nav} doc={doc}/>}
+            <div className={ui.panes}><div className={ui.primary}>
             {!can('read') ? (
               <Center h="60vh">
                 <Text c="dimmed">暂无文档访问权限</Text>
@@ -287,23 +293,15 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
                 onCreate={readOnly ? () => {} : doc.createDocument}
               />
             )}
+            </div><SecondPane nav={nav}/></div>
+            <UndoArchive refresh={doc.reloadList}/>
             <ErrorMessage text={doc.moveError && "移动未完成。" + doc.moveError} />
             <ErrorMessage text={doc.createError} />
           </div>
         </AppShell.Main>
       </AppShell>
 
-      <Drawer
-        opened={isMobile && drawerOpened}
-        onClose={drawerHandlers.close}
-        position="left"
-        size={SIDEBAR_WIDTH}
-        title="文档"
-        hiddenFrom="md"
-        padding="sm"
-      >
-        <div className={classes.drawerTree}>{isMobile ? tree : null}</div>
-      </Drawer>
+
     </>
   );
 }

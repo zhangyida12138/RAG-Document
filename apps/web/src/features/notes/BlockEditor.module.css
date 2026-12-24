@@ -26,12 +26,12 @@
   background: var(--app-bg);
 }
 .mediaRow {
-  margin-block: 4px 12px;
+  margin-block: 0;
   color: var(--app-muted);
   font-size: 13px;
 }
 .tools button[aria-pressed='true'] {
-  color: #0068d9;
+  color:var(--mantine-primary-color-filled);
   box-shadow: 0 1px 4px #0001;
 }
 .body a {
@@ -46,7 +46,9 @@
   outline: none;
   box-shadow: none;
   min-height: max(280px, 55dvh);
-  line-height: 1.65;
+  font-size:var(--writing-size,16px);
+  line-height:var(--writing-line,1.7);
+  scroll-margin-bottom:65px;
   color: var(--app-fg);
   caret-color: var(--mantine-primary-color-filled);
   overflow-wrap: anywhere;
@@ -464,3 +466,7 @@
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+.body img{cursor:zoom-in}
+.body :global(.tiptap) > p[data-placeholder]::before{color:var(--app-muted);opacity:.88}
+@media (max-width:48em){.body{padding-bottom:55px}}

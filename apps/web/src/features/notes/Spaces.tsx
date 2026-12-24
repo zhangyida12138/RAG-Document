@@ -1,6 +1,5 @@
 import { message } from '../../components/message.tsx';
 import { useCan } from './permissions.ts';
-import { useMediaQuery } from '@mantine/hooks';
 import { ChevronDown, Layers } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Group, Menu, Modal, Stack, TextInput, Text } from '@mantine/core';
@@ -10,7 +9,6 @@ export type Space = { id: string; name: string; role: 'owner' | 'editor' | 'read
 
 export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => void }) {
   const can = useCan();
-  const compact = useMediaQuery('(max-width: 36em)');
   const [mode, setMode] = useState<'create' | 'join'>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,17 +38,13 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
             variant="subtle"
             color="gray"
             aria-label="切换空间"
-            maw="28vw"
-            leftSection={compact ? null : <Layers size={15} />}
+            maw="100%"
+            leftSection={<Layers size={15} />}
             rightSection={<ChevronDown size={13} />}
           >
-            {compact ? (
-              <Layers size={17} />
-            ) : (
-              <Text truncate size="sm" fw={600}>
+            <Text truncate size="sm" fw={600}>
                 {active?.name ?? (spaceId ? '团队空间' : '个人空间')}
               </Text>
-            )}
           </Button>
         </Menu.Target>
         <Menu.Dropdown>

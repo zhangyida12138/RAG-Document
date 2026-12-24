@@ -131,7 +131,10 @@ export function Entry({ item, editable, onSave, onReply }: {
         <Button size="compact-xs" loading={saving} disabled={!draft.trim()} onClick={() => void save()}>保存</Button>
       </Group>
     </> : <>
-      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</Text>
+      <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body.split(/(\[[^\]\n]{1,80}\]\(\/api\/media\/[\da-f-]{36}\))/gi).map((part,i)=>{
+        const match=/^\[([^\]\n]+)\]\((\/api\/media\/[\da-f-]{36})\)$/i.exec(part);
+        return match ? <a key={i} href={match[2]} target="_blank" rel="noopener">{match[1]}</a> : part;
+      })}</Text>
       {(onReply || (editable && onSave)) && (
         <Group justify="flex-end" gap={6}>
           {editable && onSave && <Button className={styles.action} size="compact-sm" variant="subtle" leftSection={<PencilLine size={14} />}

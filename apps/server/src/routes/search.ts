@@ -58,8 +58,9 @@ export async function handleSearch(ctx: RequestContext) {
       const pos = text.search(pattern);
       if (pos < 0 && !pattern.test(title) && !pattern.test(name || '')) continue;
       if (hits.length === 30) return sendJson(ctx.res, 200, { hits, cursor: hits.at(-1)?.id });
-      const end = pos + query.length + 55;
+      const end = pos + query.length + 105;
       hits.push({ id, title, name, space, spaceId,
+        ...(pos < 0 && text ? { preview: text.slice(0, 145).replace(/[\r\n]+/g, ' ') + (text.length > 145 ? '…' : '') } : {}),
         snippet: pos < 0 ? '' : (pos > 32 ? '…' : '') + text.slice(Math.max(0,pos-32), end)
           .replace(/[\r\n]+/g,' ') + (end < text.length ? '…' : '') });
     }

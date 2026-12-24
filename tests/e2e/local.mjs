@@ -53,10 +53,14 @@ async function login() {
 async function action(p, name) {
   if (name === '新建画板') {
     await button(p, '全局搜索').click();
-    await p.getByText(name, { exact: true }).click();
+    await p.getByRole('dialog').getByText(name, { exact: true }).click();
     return;
   }
   await button(p, ['退出登录', '修改密码', '会话与设备'].includes(name) ? '设置' : '更多操作').click();
+  if(name==='修改密码'){
+    await p.getByRole('menuitem',{name:'账号与安全'}).click();
+    return;
+  }
   await p.getByRole('menuitem', { name, exact: true }).click();
 }
 async function member(p, id, role) {
@@ -599,6 +603,7 @@ try {
   await second.fill('[name=password]', password);
   await second.click('button[type=submit]');
   await button(second, '更多操作').waitFor();
+  await button(a,'打开文档侧栏').click();
   await action(a, '修改密码');
   await a.locator('input[autocomplete="current-password"]').fill(password);
   const nextPassword = randomUUID();

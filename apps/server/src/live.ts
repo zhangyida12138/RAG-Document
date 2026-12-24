@@ -153,6 +153,8 @@ function validateBoard(doc: Y.Doc, key = 'shapes') {
       typeof s !== 'object' ||
       s.id !== id ||
       !validPoint(s) ||
+      (s.strokeWidth !== undefined && (!Number.isFinite(s.strokeWidth) || Number(s.strokeWidth) < 1 || Number(s.strokeWidth) > 12)) ||
+      (s.opacity !== undefined && (!Number.isFinite(s.opacity) || Number(s.opacity) < 0.1 || Number(s.opacity) > 1)) ||
       !Number.isFinite(s.w) ||
       !Number.isFinite(s.h) ||
       typeof s.text !== 'string' ||
@@ -391,6 +393,12 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         }
         Y.applyUpdate(doc, data);
         validateImages(doc);
+        if (doc.share.has('pageAppearance')) {
+          for (const [key,value] of doc.getMap<number>('pageAppearance')) {
+            if (!Number.isInteger(value) || value < 0 || value >= (key==='icon'?10:key==='cover'?4:0))
+              throw new RangeError('文档封面或图标无效');
+          }
+        }
         for (const key of doc.share.keys()) {
           if (!key.startsWith('layers:')) continue;
           const layers = doc.getMap(key);

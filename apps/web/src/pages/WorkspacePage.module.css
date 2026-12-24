@@ -29,32 +29,33 @@
   background: var(--app-bg);
 }
 
-.headerInner {
-  height: 100%;
-  position: relative;
-}
-
-.headerCenter {
-  position: absolute;
-  left: 50%;
-  top: 0;
-  height: 100%;
-  transform: translateX(-50%);
-  align-items: center;
-  z-index: 1;
-}
-
-.feedback {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-}
-.headerInner > div:first-child {
-  min-width: 0;
-  flex: 1;
-}
-.headerInner > div:last-child {
-  flex-shrink: 0;
+.headerInner,.controls,.trail { display:flex; align-items:center; gap:6px; min-width:0; }
+.headerInner {height:100%;padding:0 14px;border-bottom:1px solid var(--app-surface-border)}
+.trail {max-width:36vw;overflow:hidden}
+.trail button {color:var(--app-muted);border:none;background:none;font:inherit;font-size:13px;white-space:nowrap;cursor:pointer;max-width:130px;overflow:hidden;text-overflow:ellipsis}
+.trail button:disabled{cursor:default}
+.feedback {max-width:22vw;white-space:nowrap;overflow:hidden;margin-left:6px}
+.controls[hidden]{display:none}
+.controls > div {display:flex}
+.navTop,.bottom {padding:2px 0 10px;flex:none}
+.navTop {overflow-y:auto;max-height:48%;border-bottom:1px solid var(--app-surface-border)}
+.space {display:grid; grid-template-columns:32px minmax(0,1fr); align-items:center; margin-bottom:2px}
+.space img{margin-left:6px}
+.space > button:last-child:not(:nth-child(2)){grid-column:1/-1;margin-top:12px}
+.space > button:nth-child(2){justify-self:start;color:var(--app-fg)}
+.bottom {border-top:1px solid var(--app-surface-border);padding:8px 0 0}
+.tree {flex:1;min-height:0;padding-block:12px}
+@media(max-width:62em){
+  .headerInner{padding:0 8px;gap:4px}
+  .trail{max-width:34vw}
+  .feedback{margin-left:0}
+  .backdrop,.scrim{position:fixed;inset:0;background:#171f1e40;z-index:99;border:0}
+  .backdrop{top:48px}
+  .header.header{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--app-surface)}
+  .controls{display:none}
+  .controls[data-sheet]:not([hidden]){display:flex;flex-wrap:wrap;justify-content:center;gap:10px;position:fixed;z-index:100;inset:auto 0 0;background:var(--app-surface);padding:22px 12px calc(20px + env(safe-area-inset-bottom));border-radius:22px 22px 0 0;box-shadow:var(--float-shadow)}
+  .controls :global(.mantine-ActionIcon-root){width:38px;height:38px}
+  .resize{display:none}
 }
 .mainInner {
   display: flex;

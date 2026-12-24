@@ -1,9 +1,11 @@
+import { MobileTools, ImageViewer } from './WritingTools.tsx';
+const selections=new Map<string,number>();
 import { Comments, commentMarks, commentOn } from './Comments.tsx';
 import { MessageSquare } from 'lucide-react';
 import { EditHistory } from './EditHistory.tsx';
 import { mediaTypes, type MediaKind } from '@ragdoc/contracts';
 import { insertFiles, mediaDrop } from './localMedia.ts';
-import { Paperclip } from 'lucide-react';
+
 import { FindPanel, findExtension } from './FindPanel.tsx';
 import { pasteReference } from './referenceNode.ts';
 import { message } from '../../components/message.tsx';
@@ -185,6 +187,7 @@ const emptyHint = '输入文字或者“/”打开命令面板';
 type Props = {
   noteId: string;
   startBody: Ref<() => void>;
+  people?: string[];
   awareness?: Awareness;
   doc?: Doc;
   readOnly?: boolean;
@@ -192,7 +195,9 @@ type Props = {
   onChange: (patch: Partial<DocumentDraft>) => void;
 };
 
-export default function BlockEditor({ noteId, startBody, initial, onChange, doc, readOnly, awareness }: Props) {
+export default function BlockEditor({ noteId, people, startBody, initial, onChange, doc, readOnly, awareness }: Props) {
+  const [preview,setPreview]=useState<HTMLImageElement>();
+  const [mobileLink,setMobileLink]=useState<string>();
   const host = useRef<HTMLDivElement>(null);
   const boards = useCan()('board');
   const [picking, setPicking] = useState(false);
@@ -321,6 +326,15 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
     };
   }, [editor, doc]);
 
+  useEffect(()=>{
+    if(!editor || editor.isDestroyed)return;
+    const pos=selections.get(noteId);
+    if(pos && pos<=editor.state.doc.content.size && editor.state.doc.resolve(pos).parent.inlineContent)
+      editor.commands.setTextSelection(pos);
+    function remember(){if(editor?.isFocused)selections.set(noteId,editor.state.selection.head)}
+    editor.on('selectionUpdate',remember);
+    return ()=>{editor.off('selectionUpdate',remember)};
+  },[editor,noteId]);
   useImperativeHandle(
     startBody,
     () => () => {
@@ -364,15 +378,22 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
               event.currentTarget.value = '';
               void insertFiles(editor, noteId, files, editor.state.selection.from, progress);
             }} />
-          <Button size="compact-xs" variant="subtle" color="gray" leftSection={<Paperclip size={14} />}
-            title="从本地选择图片、视频或音频，也可拖入正文。单个文件不超过 25 MB"
-            onMouseDown={event => event.preventDefault()} onClick={() => pick()}>
-            插入媒体
-          </Button>
+          <MobileTools editor={editor} pick={()=>pick()} link={()=>setMobileLink(editor.getAttributes('link').href ?? '')}/>
+          <Modal opened={mobileLink!==undefined} onClose={()=>setMobileLink(undefined)} title="链接" centered>
+            <TextInput label="链接地址" value={mobileLink??''} onChange={e=>setMobileLink(e.currentTarget.value)}/>
+            <Button mt="sm" disabled={!!mobileLink&&!/^https?:\/\//i.test(mobileLink)} onClick={()=>{
+              if(mobileLink)editor.chain().focus().setLink({href:mobileLink}).run();
+              else editor.chain().focus().unsetLink().run();
+              setMobileLink(undefined);
+            }}>{mobileLink?'应用链接':'移除链接'}</Button>
+          </Modal>
           {uploads > 0 && <span role="status">正在上传媒体…</span>}
         </Group>
       )}
-      <div ref={host} className={styles.blockHost}>
+      {preview && <ImageViewer image={preview} close={()=>setPreview(undefined)}/>}
+      <div ref={host} className={styles.blockHost} onClick={e=>{
+        if(e.target instanceof HTMLImageElement && e.target.closest('.tiptap') && !e.target.closest('a'))setPreview(e.target);
+      }}>
         <EditorContent editor={editor} className={styles.body} />
         <DocumentOutline editor={editor} />
         {!readOnly && <TableTools host={host} editor={editor} />}
@@ -380,7 +401,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
           <BlockHandle editor={editor} boards={boards} openReference={openReference} pick={pick} />
         )}
       </div>
-      <ArticleComments noteId={noteId} />
+      <ArticleComments noteId={noteId} names={people} canAttach={!readOnly} />
       {doc && <Comments editor={editor} noteId={noteId} />}
       <EditHistory editor={editor} noteId={noteId} shared={!!doc} readOnly={readOnly} />
       <FindPanel noteId={noteId} editor={editor} />

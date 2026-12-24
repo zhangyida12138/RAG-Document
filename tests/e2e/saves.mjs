@@ -104,6 +104,6 @@ export async function saves(a) {
   await a.getByText(/移动未完成/).waitFor();
   assert.equal(await a.locator('nav [draggable=true]').count(), count + 1);
   await current.waitFor();
-  await button('关闭提示').click();
+  await a.getByRole('alert').filter({ hasText: '移动未完成' }).getByRole('button', { name: '关闭错误提示' }).click();
   console.log('Failed tree move preserves newly created document OK');
 }

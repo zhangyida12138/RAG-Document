@@ -1,3 +1,7 @@
+import { pendingTitle } from './useDocument.ts';
+import { PageStyle } from './WritingTools.tsx';
+import { useWritingPreferences } from './preferences.ts';
+const scrolls=new Map<string,number>();
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { ErrorMessage } from '../../components/message.tsx';
 import { Readers } from './Readers.tsx';
@@ -56,7 +60,30 @@ export function EditorPane({
   onSave,
   onCreate,
 }: EditorPaneProps) {
+  const {width,size,line}=useWritingPreferences();
   const can = useCan();
+  const title=useRef<HTMLInputElement>(null);
+  const scroll=useRef<HTMLElement>(null);
+  useEffect(()=>{
+    const area=scroll.current;
+    if(!area || activeStatus!=='ready')return;
+    if(pendingTitle.delete(noteId) && title.current && !title.current.readOnly){
+      title.current.select();
+      title.current.focus({preventScroll:true});
+    }
+    const previous=scrolls.get(noteId);
+    if(!previous)return;
+    const observer=new ResizeObserver(()=>{
+      area.scrollTop=previous;
+      if(Math.abs(area.scrollTop-previous)<2)observer.disconnect();
+    });
+    observer.observe(area.firstElementChild!);
+    const stop=()=>observer.disconnect();
+    const timer=setTimeout(stop,3000);
+    area.addEventListener('wheel',stop,{once:true});
+    area.addEventListener('touchstart',stop,{once:true});
+    return ()=>{clearTimeout(timer);stop();area.removeEventListener('wheel',stop);area.removeEventListener('touchstart',stop)};
+  },[noteId,activeStatus]);
   const live = useLive(draft?.liveId);
   const startBody = useRef<(() => void) | null>(null);
   const onSaveRef = useRef(onSave);
@@ -153,8 +180,10 @@ export function EditorPane({
   const savedTime = savedAt === null ? '' : formatUpdatedAt(savedAt);
 
   return (
-    <section className={classes.editor} data-board={live.room?.board || undefined} aria-label="文档编辑区">
-      <div className={classes.editorInner} style={live.room?.board ? { maxWidth: '100%' } : undefined}>
+    <section ref={scroll} onScroll={e=>scrolls.set(noteId,e.currentTarget.scrollTop)}
+      style={{'--writing-size':size+'px','--writing-line':line} as React.CSSProperties}
+      className={classes.editor} data-board={live.room?.board || undefined} aria-label="文档编辑区">
+      <div className={classes.editorInner} style={{maxWidth: live.room?.board || width==='full'?'100%':width==='wide'?1120:840}}>
         <div className={classes.editorSurface}>
           <Readers online={live.online} />
           {live.warning && <ErrorMessage text="本地草稿读写失败，请保持页面打开并确认服务器已保存。" />}
@@ -189,28 +218,10 @@ export function EditorPane({
             )}
           </Portal>
 
-          {ancestors && ancestors.length > 0 && (
-            <Group gap={0} mt="xs" aria-label="上级目录">
-              {ancestors.map((n) =>
-                n.folder ? (
-                  <Text key={n.id} size="xs" c="dimmed" px={6}>
-                    {n.name ?? n.title} ›
-                  </Text>
-                ) : (
-                  <Button
-                    size="compact-xs"
-                    variant="subtle"
-                    color="gray"
-                    key={n.id}
-                    onClick={() => onNavigate?.(n.id)}
-                  >
-                    {n.name ?? n.title} ›
-                  </Button>
-                ),
-              )}
-            </Group>
-          )}
+          {live.room && !live.room.board && <PageStyle doc={live.room.doc}
+            editable={!readOnly && can('edit') && live.room.role!=='reader'}/>}
           <TextInput
+            ref={title}
             readOnly={
               !can('edit') ||
               live.blocked ||
@@ -260,6 +271,7 @@ export function EditorPane({
               <BlockEditor
                 noteId={noteId}
                 startBody={startBody}
+                people={live.online.map(person=>person.name)}
                 awareness={live.room?.awareness}
                 doc={live.room?.doc}
                 readOnly={!can('edit') || live.room?.role === 'reader'}

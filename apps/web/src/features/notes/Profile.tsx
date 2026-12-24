@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Avatar, Button, FileButton, Group, Stack, Text, TextInput } from '@mantine/core';
+import { Avatar, Button, FileButton, Group, Stack, Text, Textarea, TextInput } from '@mantine/core';
 import { Camera } from 'lucide-react';
 import { DISPLAY_NAME_MAX_LENGTH, type PublicUser } from '@ragdoc/contracts';
 import { postJson } from '../../api/http.ts';
@@ -31,6 +31,7 @@ async function crop(file: File) {
 export function Profile() {
   const { state, signIn } = useSession();
   const user = state.status === 'authenticated' ? state.user : undefined;
+  const [bio,setBio]=useState(user?.bio ?? '');
   const [name, setName] = useState(user?.displayName ?? '');
   const [avatar, setAvatar] = useState<string | null>();
   const [busy, setBusy] = useState(false);
@@ -48,10 +49,11 @@ export function Profile() {
       if (file) {
         setAvatar(await crop(file));
       } else {
-        const result = await postJson<{ user: PublicUser }>('/api/auth/profile', { displayName: name, avatar });
+        const result = await postJson<{ user: PublicUser }>('/api/auth/profile', { displayName: name, avatar, bio });
         signIn(result.user, state.session);
         setAvatar(undefined);
         setName(result.user.displayName);
+        setBio(result.user.bio ?? "");
         setSaved(true);
       }
     } catch (e) {
@@ -75,6 +77,8 @@ export function Profile() {
       <Text size="xs" c="dimmed">支持 JPG、PNG、WebP，最大 5 MB。图片会居中裁剪。</Text>
       <TextInput label="昵称" value={name} maxLength={DISPLAY_NAME_MAX_LENGTH} disabled={busy}
         onChange={event => { setName(event.currentTarget.value); setSaved(false); }} />
+      <Textarea label="个人简介" placeholder="介绍一下自己" maxLength={200} minRows={3} value={bio}
+        disabled={busy} onChange={e=>{setBio(e.currentTarget.value);setSaved(false)}}/>
       {error && <Text role="alert" c="red" size="sm">{error}</Text>}
       {saved && <Text role="status" size="sm">个人资料已保存</Text>}
       <Button loading={busy} disabled={!name.trim()} onClick={() => void run()}>保存资料</Button>

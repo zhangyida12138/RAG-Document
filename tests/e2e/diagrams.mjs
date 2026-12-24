@@ -92,6 +92,9 @@ export async function testDiagrams(a, stores, preview) {
   await a.keyboard.up('Control');
   await a.waitForTimeout(180);
   assert.notEqual(await button('还原 100%').innerText(), zoom);
+  // Recenter after zooming so the floating toolbar doesn't cover the target.
+  await button('适合画布').click();
+  await canvas.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await a.mouse.click(...(await point('处理请求')));
   await button('加判断').click();
   await a.getByLabel('元素内容').fill('需要补充？');
@@ -100,7 +103,7 @@ export async function testDiagrams(a, stores, preview) {
     (items) =>
       items.some((s) => s.text === '需要补充？') && items.filter((s) => s.route === '步骤').length === 7,
   );
-  await button('思维导图').click();
+  await insert('思维导图');
   await a.waitForTimeout(220);
   const mind = await snapshot((items) => items.filter((s) => s.route === '分支').length === 3);
   const rect = await canvas.boundingBox();

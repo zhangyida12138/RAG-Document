@@ -16,16 +16,16 @@
 }
 
 .article {
-  margin-top: 56px;
+  margin-top: 36px;
   border-radius: var(--app-radius-lg);
   background:
-    radial-gradient(ellipse at top left, light-dark(#dbaf76, #725d50), transparent 68%),
-    radial-gradient(ellipse at bottom right, light-dark(#9db9af, #36586a), transparent 76%),
+    radial-gradient(ellipse at top left, light-dark(#dbaf7645, #725d5045), transparent 68%),
+    radial-gradient(ellipse at bottom right, light-dark(#9db9af55, #36586a55), transparent 76%),
     var(--app-bg);
 }
 .frost {
   border-radius: inherit;
-  padding: clamp(14px, 3vw, 24px);
+  padding: clamp(12px, 2vw, 18px);
   box-shadow: 0 8px 32px #3527140a, 0 0 0 1px var(--app-surface-border);
 }
 .composer {
@@ -85,3 +85,7 @@
 .send :global(.mantine-Button-section) {
   margin-inline-end: 6px;
 }
+
+.composer:not([data-open]){padding:9px 14px;border-radius:12px}
+.composer .message{font-size:14px}
+@media(max-width:48em){.composer .message{font-size:16px}}

@@ -1,3 +1,4 @@
+import { rememberDeletion } from './UndoArchive.tsx';
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { useDocumentClick } from './useDocumentClick.ts';
 import { message, ErrorMessage } from '../../components/message.tsx';
@@ -213,6 +214,7 @@ export function DocumentTree({
       if (op === 'archive' && note && !note.folder) {
         if (activeId === note.id && !(await beforeDelete())) throw Error('仍有改动等待保存');
         await postJson('/api/notes/' + note.id + '/members', { operation: 'archive' });
+        rememberDeletion(note.id);
         if (activeId === note.id) {
           location.reload();
           return;
@@ -360,7 +362,7 @@ export function DocumentTree({
               loading={creating}
               onClick={() => {
                 reveal();
-                onCreate();
+                onCreate();onNavigate?.();
               }}
             >
               <PlusIcon size={15} />
@@ -369,7 +371,7 @@ export function DocumentTree({
         </Group>
       </Group>
 
-      <TextInput size="xs" aria-label="搜索文档名" placeholder="搜索文档名" value={search}
+      <TextInput variant="unstyled" size="xs" aria-label="搜索文档名" placeholder="搜索文档名" value={search}
         leftSection={<Search size={14} />}
         onChange={event => setSearch(event.currentTarget.value)}
         onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) setSearch(''); }}
@@ -475,9 +477,7 @@ export function DocumentTree({
                         : (row.note.sharedRole ? '共享 · ' : '') + label}
                       rightSection={
                         item.mine && !item.published ? (
-                          <Text size="xs" c="dimmed">
-                            草稿
-                          </Text>
+                          <span aria-label="草稿" title="草稿" className={classes.draftDot}/>
                         ) : undefined
                       }
 

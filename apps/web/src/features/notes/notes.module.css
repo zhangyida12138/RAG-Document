@@ -266,3 +266,19 @@
   padding: 1rem;
   background: var(--mantine-color-default-hover);
 }
+
+.tree .treeItem[aria-current=true]{background:var(--selection);color:var(--mantine-primary-color-light-color)}
+.tree .treeItem { border-radius:8px; transition:background-color 120ms; }
+.tree .treeItem:not([aria-current=true]):hover {background:var(--app-surface-border)}
+.treeHeader{color:var(--app-muted)}
+.tree :global(.mantine-TextInput-root) {background:color-mix(in srgb,var(--app-surface) 65%,transparent);border-radius:8px}
+.tree :global(.mantine-TextInput-root):focus-within{box-shadow:var(--app-focus-ring)}
+
+.editor:not([data-board]) .titleInput.titleInput{margin-bottom:14px}
+.editor:not([data-board]) {padding-top:18px;scroll-padding-bottom:80px}
+.editorSurface {min-height:0}
+@media(max-width:48em){.editor:not([data-board]){padding-top:4px}}
+
+.draftDot{width:6px;height:6px;background:var(--app-muted);border-radius:50%;opacity:.56}
+@keyframes enterRow{from{opacity:0;transform:translateY(-2px)}to{opacity:1;transform:none}}
+.treeList .branch{animation:enterRow 125ms ease-out}

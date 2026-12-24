@@ -32,6 +32,7 @@ export type SearchHit = {
   space?: string | null;
   spaceId?: string | null;
   snippet: string;
+  preview?: string;
 };
 
 export type ReferenceTarget = {
@@ -137,6 +138,7 @@ export type PublicUser = {
   email: string;
   displayName: string;
   avatarKey?: string;
+  bio?: string;
   createdAt: string;
 };
 

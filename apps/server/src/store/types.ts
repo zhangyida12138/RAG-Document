@@ -11,6 +11,7 @@ export type UserRecord = {
   passwordHash: string;
   displayName: string;
   avatarKey?: string | null;
+  bio?: string | null;
   status: UserStatus;
   createdAt: Date;
   updatedAt: Date;

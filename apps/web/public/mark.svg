@@ -1,16 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="cover" x1="8" y1="2" x2="54" y2="63" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#388cff"/>
-      <stop offset="1" stop-color="#3436c9"/>
-    </linearGradient>
-    <linearGradient id="page" x1="48" y1="13" x2="32" y2="49" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#76ffe2"/>
-      <stop offset="1" stop-color="#49bfff"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="17" fill="url(#cover)"/>
-  <path fill="#fff" d="M12 17q0-2 2-2c7 0 12 2 16 6v28c-5-4-10-6-16-6q-2 0-2-2Z"/>
-  <path fill="#fff" d="M34 49c5-4 10-6 16-6q2 0 2-2V22l-6 2v13c-5 2-9 6-12 12Z"/>
-  <path fill="url(#page)" d="M34 22q4-7 11-10 2-1 2 1v20q0 2-2 3-7 3-11 9Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="#286653">
+  <style>@media (prefers-color-scheme:dark){svg{fill:#91d1b9}}</style>
+  <path d="M5 15c10 0 18 3 25 9v31C23 49 15 46 5 46z"/>
+  <path d="M34 24C41 18 49 15 59 15v31c-10 0-18 3-25 9z" opacity=".68"/>
+  <path d="M32 19C34 10 42 4 52 3c-2 3-3 6-3 10-6 1-12 3-17 6z"/>
 </svg>

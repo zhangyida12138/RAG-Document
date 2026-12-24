@@ -34,6 +34,8 @@ export type ListStatus = 'loading' | 'ready' | 'error';
 /** idle=没选中任何文档（含列表为空）/ loading / ready / error。 */
 export type ActiveStatus = 'idle' | 'loading' | 'ready' | 'error';
 
+export const pendingTitle = new Set<string>();
+
 export type UseDocumentResult = {
   notes: NoteSummary[];
   listStatus: ListStatus;
@@ -400,6 +402,7 @@ export function useDocument(enabled = true): UseDocumentResult {
           selectSeq.current === seq
         ) {
           ++selectSeq.current;
+          if (!imported) pendingTitle.add(note.id);
           applyLoadedNote(note);
         }
         return true;

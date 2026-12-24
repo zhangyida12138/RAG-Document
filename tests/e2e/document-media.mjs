@@ -45,10 +45,14 @@ try {
   const body = page.getByRole('textbox', { name: '文档正文' });
   await body.click();
   const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
-  const [chooser] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    page.getByRole('button', { name: '插入媒体' }).click(),
-  ]);
+  async function chooseImage() {
+    await body.focus();
+    await page.keyboard.type('/image');
+    const picker = page.waitForEvent('filechooser');
+    await page.getByRole('option', { name: '图片' }).click();
+    return picker;
+  }
+  const chooser = await chooseImage();
   let resume;
   const hold = new Promise(resolve => { resume = resolve; });
   await page.route('**/api/notes/*/media?*', async route => {
@@ -62,6 +66,11 @@ try {
   resume();
   await body.locator('img[src]').waitFor();
   assert.equal(await body.locator('img[src]').evaluate(img => img.nextSibling?.textContent), '继续输入');
+  await body.locator('img[src]').first().click();
+  await page.getByRole('button',{name:'放大图片'}).click();
+  await page.getByRole('button',{name:'125%'}).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({state:'hidden'});
   await body.focus();
   await page.keyboard.press('Control+End');
   await page.keyboard.press('Enter');
@@ -112,10 +121,10 @@ try {
   const partial = await page.request.get(origin+path, {headers:{range:'bytes=0-3'}});
   assert.equal(partial.status(),206);
   assert.equal((await partial.body()).toString(),'RIFF');
-  const [bad] = await Promise.all([
-    page.waitForEvent('filechooser'),
-    page.getByRole('button', { name: '插入媒体' }).click(),
-  ]);
+  await body.focus();
+  await page.keyboard.press('Control+End');
+  await page.keyboard.press('Enter');
+  const bad = await chooseImage();
   await bad.setFiles({name:'invalid.png',mimeType:'image/png',buffer:Buffer.from('invalid')});
   await page.getByText(/文件格式与媒体类型不匹配/).first().waitFor();
   await register();

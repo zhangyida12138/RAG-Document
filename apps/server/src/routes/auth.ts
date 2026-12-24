@@ -45,6 +45,7 @@ export function toPublicUser(user: UserRecord): PublicUser {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    ...(user.bio && { bio: user.bio }),
     ...(user.avatarKey && { avatarKey: user.avatarKey }),
     createdAt: user.createdAt.toISOString(),
   };
@@ -276,10 +277,12 @@ export async function updateProfile(ctx: RequestContext) {
   if (!pool) throw errors.notFound('个人资料');
   const payload = await readJsonBody(ctx.req, 96000);
   if (!payload || typeof payload !== 'object') throw errors.validation('资料格式错误', []);
-  const { displayName, avatar } = payload as Record<string, unknown>;
+  const { displayName, avatar, bio } = payload as Record<string, unknown>;
   const fields: FieldError[] = [];
   const name = checkDisplayName(typeof displayName === 'string' ? displayName : undefined, fields);
   if (!name) throw errors.validation(fields[0]!.message, fields);
+  if (bio !== undefined && (typeof bio !== 'string' || bio.length > 200))
+    throw errors.validation('个人简介最多 200 个字符', []);
   let image: Buffer | undefined;
   if (avatar !== undefined && avatar !== null) {
     const prefix = 'data:image/jpeg;base64,';
@@ -293,6 +296,10 @@ export async function updateProfile(ctx: RequestContext) {
   try {
     await db.beginTransaction();
     await db.execute('UPDATE users SET display_name=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [name, user.id]);
+    if (typeof bio === 'string') {
+      await db.execute('INSERT INTO user_profiles(user_id,bio) VALUES(?,?) ON DUPLICATE KEY UPDATE bio=?',
+        [user.id,bio.trim(),bio.trim()]);
+    }
     if (image) {
       await db.execute(`INSERT INTO user_avatars (user_id,avatar_key,image) VALUES (?,UUID(),?)
         ON DUPLICATE KEY UPDATE avatar_key=UUID(),image=?`, [user.id, image, image]);
