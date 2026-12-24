@@ -13,7 +13,10 @@ export async function settleChanges() {
   return pendingRooms.size === 0;
 }
 type Room = { awareness: Awareness; doc: Y.Doc; role: string; board: boolean };
-export type Reader = { number: number; name: string; self: boolean; sameAccount: boolean };
+export function readerColor(slot: number) {
+  return 'hsl(' + ((slot * 137.508 + 209) % 360) + ', 65%, 46%)';
+}
+export type Reader = { slot: number; avatarKey?: string | null; number: number; name: string; self: boolean; sameAccount: boolean };
 type State = { room?: Room; status: string; online: Reader[]; pending: boolean; blocked?: boolean; warning?: boolean; exportDraft?: () => void };
 const initial: State = { status: '正在连接…', online: [], pending: false };
 const bytes = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
@@ -130,7 +133,7 @@ export function useLive(id?: string) {
           const key = -msg.number;
           awareness.states.set(key, {
             cursor: msg.cursor,
-            user: { name: msg.name, color: ['#b93886', '#0076bc', '#087d62', '#b95804'][msg.number % 4] },
+            user: { name: msg.name, color: readerColor(msg.slot ?? msg.number) },
           });
           awareness.meta.set(key, { clock: 0, lastUpdated: Date.now() });
           awareness.emit('change', [{ added: [], updated: [key], removed: [] }, 'remote']);

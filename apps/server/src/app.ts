@@ -5,7 +5,7 @@ import { handleSearch } from './routes/search.ts';
 import { handleLinkPreview } from './routes/linkPreview.ts';
 import { unpackArchive } from './routes/unpack.ts';
 import { library } from './routes/library.ts';
-import { changePassword } from './routes/auth.ts';
+import { changePassword, updateProfile, getAvatar } from './routes/auth.ts';
 import { identity } from './routes/identity.ts';
 import { logFailure } from './http/log.ts';
 import { changeNode } from './routes/nodes.ts';
@@ -71,6 +71,8 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/auth/identity', handler: identity },
   { method: 'POST', pathname: '/api/import/unpack', handler: unpackArchive },
   { method: 'POST', pathname: '/api/auth/password', handler: changePassword },
+  { method: 'POST', pathname: '/api/auth/profile', handler: updateProfile },
+  { method: 'GET', pathname: '/api/auth/avatar', handler: getAvatar },
   ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/library', handler: library })),
   ...['GET', 'POST'].map((method) => ({ method, pathname: '/api/admin', handler: admin })),
   ...['/api/spaces', '/api/spaces/:id'].flatMap((pathname) =>

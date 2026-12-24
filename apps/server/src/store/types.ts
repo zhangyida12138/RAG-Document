@@ -10,6 +10,7 @@ export type UserRecord = {
   email: string;
   passwordHash: string;
   displayName: string;
+  avatarKey?: string | null;
   status: UserStatus;
   createdAt: Date;
   updatedAt: Date;

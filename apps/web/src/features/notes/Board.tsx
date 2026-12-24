@@ -131,18 +131,21 @@ function handleAt(s: Shape, scale: number, p: Point) {
 function Icon({
   name,
   active,
+  shortcut,
   action,
   children,
 }: {
   name: string;
   active?: boolean;
+  shortcut?: string;
   action: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip label={name} openDelay={350}>
+    <Tooltip label={shortcut ? name + " · " + shortcut : name} openDelay={350}>
       <ActionIcon
         aria-label={name}
+        aria-keyshortcuts={shortcut}
         aria-pressed={active}
         size={32}
         radius="md"
@@ -151,6 +154,7 @@ function Icon({
         onClick={action}
       >
         {children}
+        {shortcut && <span aria-hidden className={styles.shortcut}>{shortcut}</span>}
       </ActionIcon>
     </Tooltip>
   );
@@ -175,6 +179,7 @@ export default function Board({
   const mini = useRef<HTMLCanvasElement>(null);
   const [branchCount, setBranchCount] = useState(0);
   const [count, setCount] = useState(0);
+  const importButton = useRef<HTMLButtonElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tool, setTool] = useState<Tool>('选择'),
     [color, setColor] = useState('#1664d9'),
@@ -990,6 +995,18 @@ export default function Board({
       }
     };
     const board = el.parentElement!.parentElement!;
+    function shortcut(e: KeyboardEvent) {
+      if (readOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat ||
+          e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !/^[0-9]$/.test(e.key) ||
+          !(e.target instanceof HTMLElement) || e.target.isContentEditable ||
+          e.target.closest('input, textarea, select, [role="textbox"], [role="combobox"], [role="spinbutton"], [role="menu"]'))
+        return;
+      if (!board.contains(e.target) && (boardId || e.target !== document.body || document.querySelector('[role="dialog"]'))) return;
+      e.preventDefault();
+      if (e.key === '0') importButton.current?.click();
+      else choose(basic[Number(e.key) - 1]![0]);
+    }
+    document.addEventListener('keydown', shortcut);
     function selectAll(e: KeyboardEvent) {
       if (
         readOnly ||
@@ -1014,7 +1031,8 @@ export default function Board({
         space = true;
         e.preventDefault();
       }
-      if (e.key === '0' && !e.metaKey && !e.ctrlKey) fitTo(visible.values());
+      if ((e.key === 'f' || (readOnly && e.key === '0')) && !e.metaKey && !e.ctrlKey && !e.altKey)
+        fitTo(visible.values());
       if (readOnly) return;
       if (e.key === 'Escape') {
         if (rect) {
@@ -1056,6 +1074,7 @@ export default function Board({
     return () => {
       if (unbind) unbind();
       searchBoard.current = null;
+      document.removeEventListener('keydown', shortcut);
       board.removeEventListener('keydown', selectAll);
       disposed = true;
       observer.disconnect();
@@ -1129,8 +1148,8 @@ export default function Board({
       {!readOnly && (
         <div className={styles.toolbar} role="toolbar" aria-label="画板工具">
           <div className={styles.strip}>
-            {basic.map(([name, Symbol]) => (
-              <Icon key={name} name={name} active={name === tool} action={() => choose(name)}>
+            {basic.map(([name, Symbol], i) => (
+              <Icon key={name} shortcut={String(i + 1)} name={name} active={name === tool} action={() => choose(name)}>
                 <Symbol size={17} />
               </Icon>
             ))}
@@ -1148,9 +1167,12 @@ export default function Board({
                   color="gray"
                   variant="subtle"
                   aria-label="导入图片"
-                  title="导入图片"
+                  ref={importButton}
+                  aria-keyshortcuts="0"
+                  title="导入图片 · 0"
                 >
                   <ImagePlus size={18} />
+                  <span aria-hidden className={styles.shortcut}>0</span>
                 </ActionIcon>
               )}
             </FileButton>
@@ -1337,7 +1359,7 @@ export default function Board({
             <Plus size={16} />
           </Icon>
           <span className={styles.line} />
-          <Icon name="适合画布" action={() => control.current?.fit()}>
+          <Icon name="适合画布" shortcut="F" action={() => control.current?.fit()}>
             <Scan size={16} />
           </Icon>
         </div>

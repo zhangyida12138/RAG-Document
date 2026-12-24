@@ -1,10 +1,20 @@
 import { Avatar, Popover, Portal, Stack, Text, Group, UnstyledButton, ScrollArea } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
-import type { Reader } from './live.ts';
+import { readerColor, type Reader } from './live.ts';
+
+import { useSession } from '../auth/session.tsx';
+import { avatarUrl } from './Profile.tsx';
 
 export function Readers({ online }: { online: Reader[] }) {
   const compact = useMediaQuery('(max-width: 650px)');
-  if (!online.length) return null;
+  const { state } = useSession();
+  const user = state.status === 'authenticated' ? state.user : undefined;
+  if (!online.length) {
+    if (!user) return null;
+    return <Portal target="#readers"><Avatar size={28} radius="xl" title={user.displayName}
+      src={avatarUrl(user.avatarKey)}>{Array.from(user.displayName)[0]}</Avatar></Portal>;
+  }
+  const people = [...new Map(online.map(p => [p.slot, p])).values()];
   const limit = compact ? 1 : 4;
   function avatar(p: Reader) {
     return (
@@ -12,7 +22,9 @@ export function Readers({ online }: { online: Reader[] }) {
         key={p.number}
         size={26}
         radius="xl"
-        color={p.self ? 'blue' : ['violet', 'teal', 'orange', 'cyan'][p.number % 4]}
+        color="gray"
+        src={avatarUrl(p.avatarKey)}
+        style={{ border: '2px solid ' + readerColor(p.slot), background: 'var(--app-surface)' }}
         title={p.name}
       >
         {Array.from(p.name.trim())[0] ?? '我'}
@@ -25,10 +37,10 @@ export function Readers({ online }: { online: Reader[] }) {
         <Popover.Target>
           <UnstyledButton aria-label={'正在阅读 · ' + online.length + ' 个窗口'} style={{ display: 'flex' }}>
             <Avatar.Group spacing={6}>
-              {online.slice(0, limit).map(avatar)}
-              {online.length > limit && (
+              {people.slice(0, limit).map(avatar)}
+              {people.length > limit && (
                 <Avatar size={26} radius="xl">
-                  +{online.length - limit}
+                  +{people.length - limit}
                 </Avatar>
               )}
             </Avatar.Group>

@@ -44,6 +44,7 @@ export function toPublicUser(user: UserRecord): PublicUser {
     id: user.id,
     email: user.email,
     displayName: user.displayName,
+    ...(user.avatarKey && { avatarKey: user.avatarKey }),
     createdAt: user.createdAt.toISOString(),
   };
 }
@@ -274,6 +275,57 @@ export async function handleGetSession(ctx: RequestContext): Promise<void> {
 }
 
 export { CSRF_COOKIE_NAME, CSRF_HEADER_NAME, SESSION_COOKIE_NAME };
+
+export async function updateProfile(ctx: RequestContext) {
+  const { user } = await requireSession(ctx);
+  const pool = ctx.stores.mysql;
+  if (!pool) throw errors.notFound('个人资料');
+  const payload = await readJsonBody(ctx.req, 96000);
+  if (!payload || typeof payload !== 'object') throw errors.validation('资料格式错误', []);
+  const { displayName, avatar } = payload as Record<string, unknown>;
+  const name = typeof displayName === 'string' ? displayName.trim() : '';
+  if (!name || name.length > DISPLAY_NAME_MAX_LENGTH || /[\r\n\t]/.test(name))
+    throw errors.validation('昵称应为 1 到 40 个字符', []);
+  let image: Buffer | undefined;
+  if (avatar !== undefined && avatar !== null) {
+    const prefix = 'data:image/jpeg;base64,';
+    if (typeof avatar !== 'string' || !avatar.startsWith(prefix)) throw errors.validation('头像格式错误', []);
+    image = Buffer.from(avatar.slice(prefix.length), 'base64');
+    if (image.length > 65535 || image.length < 16 || image.readUIntBE(0, 3) !== 0xffd8ff ||
+        image.readUInt16BE(image.length - 2) !== 0xffd9)
+      throw errors.validation('头像格式错误或图片过大', []);
+  }
+  const db = await pool.getConnection();
+  try {
+    await db.beginTransaction();
+    await db.execute('UPDATE users SET display_name=?,updated_at=UTC_TIMESTAMP(3) WHERE id=?', [name, user.id]);
+    if (image) {
+      await db.execute(`INSERT INTO user_avatars (user_id,avatar_key,image) VALUES (?,UUID(),?)
+        ON DUPLICATE KEY UPDATE avatar_key=UUID(),image=?`, [user.id, image, image]);
+    } else if (avatar === null) {
+      await db.execute('DELETE FROM user_avatars WHERE user_id=?', [user.id]);
+    }
+    await db.commit();
+  } catch (error) {
+    await db.rollback();
+    throw error;
+  } finally {
+    db.release();
+  }
+  sendJson(ctx.res, 200, { user: toPublicUser((await ctx.stores.users.findById(user.id))!) });
+}
+
+export async function getAvatar(ctx: RequestContext) {
+  await requireSession(ctx);
+  const key = ctx.url.searchParams.get('key');
+  if (!key || key.length !== 36 || !ctx.stores.mysql) throw errors.notFound('头像');
+  const [rows] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
+    'SELECT image FROM user_avatars WHERE avatar_key=?', [key]);
+  if (!rows[0]) throw errors.notFound('头像');
+  ctx.res.writeHead(200, { 'Content-Type': 'image/jpeg', 'X-Content-Type-Options': 'nosniff',
+    'Cache-Control': 'private, max-age=3600' });
+  ctx.res.end(rows[0].image);
+}
 
 export async function changePassword(ctx: RequestContext) {
   const { user, session } = await requireSession(ctx);

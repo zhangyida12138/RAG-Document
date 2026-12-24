@@ -51,6 +51,11 @@ async function login() {
   return p;
 }
 async function action(p, name) {
+  if (name === '新建画板') {
+    await button(p, '全局搜索').click();
+    await p.getByText(name, { exact: true }).click();
+    return;
+  }
   await button(p, ['退出登录', '修改密码', '会话与设备'].includes(name) ? '设置' : '更多操作').click();
   await p.getByRole('menuitem', { name, exact: true }).click();
 }
@@ -73,6 +78,21 @@ try {
     b = await login();
   await action(a, '退出登录');
   await button(a, '取消').click();
+  await button(a, '设置').click();
+  await a.getByRole('menuitem', { name: '个人资料' }).click();
+  await a.getByLabel('昵称', { exact: true }).fill('协作测试员');
+  const chooser = a.waitForEvent('filechooser');
+  await button(a, '更换头像').click();
+  await (await chooser).setFiles({ name: 'avatar.png', mimeType: 'image/png',
+    buffer: await button(a, '更换头像').screenshot() });
+  await button(a, '恢复默认头像').waitFor();
+  await button(a, '保存资料').click();
+  await a.getByText('个人资料已保存').waitFor();
+  await a.keyboard.press('Escape');
+  const profile = (await (await a.request.get(origin + '/api/auth/session')).json()).user;
+  assert.equal(profile.displayName, '协作测试员');
+  assert(profile.avatarKey);
+  assert.equal((await a.request.get(origin + '/api/auth/avatar?key=' + profile.avatarKey)).status(), 200);
   await button(a, '新建').first().click();
   await body(a).waitFor();
   await a.getByLabel('文档标题').fill('团队周记');
@@ -143,7 +163,22 @@ try {
   console.log('Draft gate, publication and duplicate tabs OK');
   await b.reload();
   await body(b).waitFor();
+  await b.locator('#readers img').first().waitFor();
+  const rings = await b.locator('#readers [title]').evaluateAll(nodes => nodes.map(n => getComputedStyle(n).borderColor));
+  assert.equal(new Set(rings).size, 2);
+  const comments = a.getByRole('region', { name: '评论区' });
+  await comments.getByLabel('发表评论').fill('评论交互测试');
+  await button(comments, '发表评论').click();
+  await button(comments, '编辑').click();
+  await comments.getByLabel('编辑批注').fill('修改后的评论');
+  await button(comments, '保存').click();
+  await comments.getByText('修改后的评论').waitFor();
+  await button(comments, '回复').click();
+  await comments.getByLabel('发表评论').fill('回复交互测试');
+  await button(comments, '发送回复').click();
+  await comments.getByText('回复交互测试').waitFor();
   assert((await body(b).innerText()).includes('有序记录'));
+  await body(a).click();
   await body(b).click();
   await Promise.all([a.keyboard.insertText('甲'), b.keyboard.insertText('乙')]);
   for (const page of [a, b])
@@ -163,7 +198,14 @@ try {
   await thumb(a).dblclick();
   const full = a.locator('canvas[aria-label="协作画板"]');
   await full.waitFor();
-  await button(a, '矩形').click();
+  await full.focus();
+  for (const digit of '1234567894') {
+    await a.keyboard.press(digit);
+    await a.locator('[aria-keyshortcuts="' + digit + '"][aria-pressed="true"]').waitFor();
+  }
+  const imagePicker = a.waitForEvent('filechooser');
+  await a.keyboard.press('0');
+  await (await imagePicker).setFiles([]);
   const area = await full.boundingBox();
   assert(area.height > a.viewportSize().height * 0.65);
   await a.mouse.move(area.x + 45, area.y + 50);
@@ -209,7 +251,7 @@ try {
   console.log('Downgrade and revocation OK');
   await action(a, '导入导出');
   await a.getByRole('tab', { name: '导入' }).click();
-  await a.locator('input[type=file]').setInputFiles({
+  await a.locator('[role=dialog] input[type=file]').setInputFiles({
     name: '产品设计计划.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from(
@@ -348,6 +390,9 @@ try {
   const canvas = a.locator('canvas[aria-label="协作画板"]');
   await canvas.waitFor();
   await button(a, '矩形').click();
+  await a.getByLabel('文档标题').focus();
+  await a.keyboard.type('1230');
+  assert.equal(await button(a, '矩形').getAttribute('aria-pressed'), 'true');
   const boardId = new URL(a.url()).hash.slice(1);
   await button(a, '发布').click();
   await button(a, '确认发布').click();

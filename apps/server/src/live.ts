@@ -230,6 +230,8 @@ function validateImages(doc: Y.Doc) {
 }
 
 type Peer = {
+  avatarKey?: string | null;
+  slot: number;
   userId: string;
   number: number;
   id: string;
@@ -242,7 +244,7 @@ type Access = RowDataPacket & { role: string; name: string };
 async function access(db: Pool | PoolConnection, peer: Peer, root: string | undefined, lock = false) {
   const [rows] = await db.execute<Access[]>(
     `SELECT ${role} AS role,a.denied,n.content='ragdoc:canvas:1' AS board,v.id AS userId,
-    v.display_name AS name FROM sessions s JOIN users v ON v.id=s.user_id
+    v.display_name AS name, (SELECT avatar_key FROM user_avatars WHERE user_id=v.id) AS avatarKey FROM sessions s JOIN users v ON v.id=s.user_id
     LEFT JOIN user_access a ON a.user_id=v.id JOIN notes n ON n.id=? JOIN knowledge_nodes k ON k.note_id=n.id
     ${audienceJoins}
     WHERE s.token_digest=? AND s.revoked_at IS NULL AND s.expires_at>UTC_TIMESTAMP(3)
@@ -314,6 +316,11 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       peer.socket.close(4003);
       return false;
     }
+    if (peer.name !== current.name || peer.avatarKey !== current.avatarKey) {
+      peer.name = current.name;
+      peer.avatarKey = current.avatarKey;
+      presence(peer.id);
+    }
     return true;
   }
   function presence(id: string) {
@@ -323,6 +330,8 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         online: room.map((other) => ({
           number: other.number,
           name: other.name,
+          avatarKey: other.avatarKey,
+          slot: other.slot,
           self: p === other,
           sameAccount: other.userId === p.userId,
         })),
@@ -342,7 +351,10 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         return;
       }
       peer.role = auth.role;
-      peer.name = auth.name;
+      if (!data) {
+        peer.name = auth.name;
+        peer.avatarKey = auth.avatarKey;
+      }
       peer.userId = auth.userId;
       const [rows] = await db.execute<RowDataPacket[]>(
         `SELECT n.content,s.snapshot FROM notes n
@@ -442,6 +454,13 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
       await db.commit();
       if (!data) {
         if (peer.socket.readyState !== WebSocket.OPEN) return;
+        const room = [...peers].filter(p => p.id === peer.id);
+        const same = room.find(p => p.userId === peer.userId);
+        if (same) peer.slot = same.slot;
+        else {
+          const used = new Set(room.map(p => p.slot));
+          while (used.has(peer.slot)) peer.slot++;
+        }
         peers.add(peer);
         send(peer, { initial: base64(snapshot), userId: peer.userId, role: peer.role, board: row.content === board });
         presence(peer.id);
@@ -480,6 +499,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
     ws.handleUpgrade(req, socket, head, (conn) => {
       const peer: Peer = {
         userId: '',
+        slot: 0,
         number: ++nextPeer,
         id: match[1]!,
         digest: digestSessionToken(token, config.sessionSecret),
@@ -539,7 +559,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         if (!others.length || !(await check(peer))) return;
         await Promise.all(
           others.map(async (p) => {
-            if (await check(p)) send(p, { cursor, number: peer.number, name: peer.name });
+            if (await check(p)) send(p, { cursor, number: peer.number, name: peer.name, slot: peer.slot });
           }),
         );
       }

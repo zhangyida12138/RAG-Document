@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Group, Paper, Stack, Text, Textarea } from '@mantine/core';
 import type { NoteComment } from '@ragdoc/contracts';
 import { patchJson, postJson, requestJson } from '../../api/http.ts';
 import { Entry } from './Comments.tsx';
-import { ArrowUp, MessageCircle } from 'lucide-react';
+import { Send, MessageCircle } from 'lucide-react';
 import styles from './Comments.module.css';
 
 /**
@@ -15,6 +15,7 @@ export function ArticleComments({ noteId }: { noteId: string }) {
   const [items, setItems] = useState<NoteComment[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [body, setBody] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
   const [replyTo, setReplyTo] = useState<NoteComment>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -86,6 +87,7 @@ export function ArticleComments({ noteId }: { noteId: string }) {
         )}
         <div className={styles.composer}>
           <Textarea
+            ref={input}
             aria-label="发表评论"
             placeholder={replyTo ? '写下回复…' : '写下你的想法…'}
             variant="unstyled"
@@ -100,7 +102,7 @@ export function ArticleComments({ noteId }: { noteId: string }) {
           />
           <Group justify="space-between" gap={4}>
             <Text size="xs" c="dimmed">{body.length > 0 && `${body.length} / 2000`}</Text>
-            <Button size="sm" radius="xl" className={styles.send} rightSection={<ArrowUp size={16} aria-hidden />}
+            <Button size="sm" radius="xl" className={styles.send} leftSection={<Send size={15} aria-hidden />}
               loading={busy} disabled={!body.trim()} onClick={() => void publish()}>
               {replyTo ? '发送回复' : '发表评论'}
             </Button>
@@ -111,15 +113,13 @@ export function ArticleComments({ noteId }: { noteId: string }) {
         {roots.map(t => (
           <Paper key={t.id} className={styles.thread} radius="md" p="sm">
             <Stack gap={6}>
-              <Entry item={t} editable={t.mine || t.canResolve} onSave={text => edit(t, text)} />
+              <Entry item={t} onReply={() => { setReplyTo(t); input.current?.focus(); }}
+                editable={t.mine || t.canResolve} onSave={text => edit(t, text)} />
               {replies.get(t.id)?.map(child => (
                 <div key={child.id} style={{ paddingLeft: 12, borderLeft: '2px solid var(--mantine-color-default-border)' }}>
                   <Entry item={child} editable={child.mine || child.canResolve} onSave={text => edit(child, text)} />
                 </div>
               ))}
-              <Group justify="flex-end" gap={6}>
-                <Button size="compact-xs" variant="subtle" onClick={() => setReplyTo(t)}>回复</Button>
-              </Group>
             </Stack>
           </Paper>
         ))}

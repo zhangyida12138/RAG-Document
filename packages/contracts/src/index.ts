@@ -136,6 +136,7 @@ export type PublicUser = {
   id: string;
   email: string;
   displayName: string;
+  avatarKey?: string;
   createdAt: string;
 };
 

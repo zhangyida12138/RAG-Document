@@ -128,6 +128,22 @@
 
 /* ---------- 编辑区 ---------- */
 
+.publish.publish {
+  background: light-dark(#22665c, #94dac9);
+  color: light-dark(#fff, #133b36);
+  height: 30px;
+  border-radius: 9px;
+  font-weight: 500;
+}
+.publish.publish:hover {
+  background: light-dark(#174f47, #abe6d8);
+}
+@media (max-width: 40em) {
+  .publish :global(.mantine-Button-section) {
+    display: none;
+  }
+}
+
 .editor {
   display: flex;
   flex: 1;

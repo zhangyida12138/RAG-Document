@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { Button, Menu, Text } from '@mantine/core';
+import { ChevronDown, Upload } from 'lucide-react';
+import styles from './notes.module.css';
 import { message } from '../../components/message.tsx';
 import { PublishConfirm } from './PublishConfirm.tsx';
 import { postJson } from '../../api/http.ts';
@@ -44,7 +46,8 @@ export function Publish({ doc }: { doc: UseDocumentResult }) {
         <Button
           loading={busy}
           size="compact-sm"
-          variant="light"
+          className={styles.publish}
+          leftSection={<Upload size={14} aria-hidden />}
           title={item.visible ? '发布给已有权限的成员' : '发布后仍仅自己可见'}
           onClick={() => setConfirmId(id)}
         >
@@ -53,7 +56,8 @@ export function Publish({ doc }: { doc: UseDocumentResult }) {
       ) : (
         <Menu position="bottom-end" shadow="sm">
           <Menu.Target>
-            <Button loading={busy} size="compact-sm" variant="subtle" color="gray">
+            <Button loading={busy} size="compact-sm" variant="subtle" color="gray"
+              rightSection={<ChevronDown size={13} aria-hidden />}>
               {status}
             </Button>
           </Menu.Target>

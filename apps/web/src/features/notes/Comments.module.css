@@ -50,19 +50,38 @@
   color: var(--app-muted);
 }
 .send.send {
-  background: var(--app-fg);
-  color: var(--app-surface);
+  background: light-dark(#22665c, #94dac9);
+  color: light-dark(#fff, #133b36);
+  border-radius: 11px;
+  box-shadow: inset 0 1px 0 #ffffff24, 0 2px 5px #12372b19;
   font-weight: 500;
   transition: background var(--app-motion-fast);
 }
 .send.send:hover:enabled {
-  background: color-mix(in srgb, var(--app-fg) 84%, var(--app-surface));
+  background: light-dark(#174f47, #abe6d8);
 }
 .send.send:disabled {
+  box-shadow: none;
   background: var(--app-surface-border);
   color: var(--app-muted);
 }
 .thread.thread {
   background: color-mix(in srgb, var(--app-surface) 65%, transparent);
   overflow-wrap: anywhere;
+}
+
+.action.action {
+  color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 500;
+  height: 30px;
+  border-radius: 8px;
+}
+.action.action:hover {
+  color: light-dark(#22665c, #94dac9);
+  background: light-dark(#22665c10, #94dac918);
+}
+.action :global(.mantine-Button-section),
+.send :global(.mantine-Button-section) {
+  margin-inline-end: 6px;
 }

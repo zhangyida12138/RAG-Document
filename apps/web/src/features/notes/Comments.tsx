@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActionIcon, Badge, Button, Drawer, Group, Indicator, Paper, Portal, SegmentedControl, Stack, Text, Textarea } from '@mantine/core';
-import { MessageSquare } from 'lucide-react';
+import { MessageSquare, PencilLine, Reply } from 'lucide-react';
 import { Extension, type Editor } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
@@ -92,9 +92,10 @@ function locate(editor: Editor, id: string) {
   return element;
 }
 
-export function Entry({ item, editable, onSave }: {
+export function Entry({ item, editable, onSave, onReply }: {
   item: NoteComment;
   editable?: boolean;
+  onReply?: () => void;
   onSave?: (body: string) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
@@ -131,10 +132,12 @@ export function Entry({ item, editable, onSave }: {
       </Group>
     </> : <>
       <Text size="sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{item.body}</Text>
-      {editable && onSave && (
+      {(onReply || (editable && onSave)) && (
         <Group justify="flex-end" gap={6}>
-          <Button size="compact-xs" variant="subtle"
-            onClick={() => { setDraft(item.body); setError(''); setEditing(true); }}>编辑</Button>
+          {editable && onSave && <Button className={styles.action} size="compact-sm" variant="subtle" leftSection={<PencilLine size={14} />}
+            onClick={() => { setDraft(item.body); setError(''); setEditing(true); }}>编辑</Button>}
+          {onReply && <Button className={styles.action} size="compact-sm" variant="subtle"
+            leftSection={<Reply size={15} />} onClick={onReply}>回复</Button>}
         </Group>
       )}
     </>}
@@ -285,7 +288,7 @@ export function Comments({ editor, noteId, source, showSource }: {
                 <Entry item={child} editable={child.mine || child.canResolve} onSave={body => edit(child, body)} />
               </div>)}
               <Group justify="flex-end" gap={6}>
-                {!resolved && <Button size="compact-xs" variant="subtle" onClick={() => setReply(t)}>回复</Button>}
+                {!resolved && <Button className={styles.action} size="compact-sm" variant="subtle" leftSection={<Reply size={15} />} onClick={() => setReply(t)}>回复</Button>}
                 {t.canResolve && <Button size="compact-xs" variant="light" disabled={busy}
                   onClick={() => submit(t)}>{resolved ? '重新打开' : '解决'}</Button>}
               </Group>
