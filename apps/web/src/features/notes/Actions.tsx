@@ -189,11 +189,15 @@ export function Actions({
 
       <Menu position="bottom-end" width={212} shadow="md" radius="md">
         <Menu.Target>
-          <ActionIcon variant="subtle" color="gray" title="账号设置" aria-label="设置">
+          <ActionIcon variant="subtle" color="gray" title="设置" aria-label="设置">
             <Settings size={17} />
           </ActionIcon>
         </Menu.Target>
         <Menu.Dropdown>
+          <Menu.Item leftSection={<UserRound size={16} />} onClick={() => setPanel('个人资料')}>
+            个人资料
+          </Menu.Item>
+          <Menu.Divider />
           <Menu.Label>外观</Menu.Label>
           {([['light', '白天模式', Sun], ['dark', '夜间模式', Moon], ['auto', '跟随系统', Monitor]] as const)
             .map(([mode, label, Icon]) => (
@@ -208,9 +212,6 @@ export function Actions({
           </Menu.Item>
           <Menu.Divider />
           <Menu.Label>账号与安全</Menu.Label>
-          <Menu.Item leftSection={<UserRound size={16} />} onClick={() => setPanel('个人资料')}>
-            个人资料
-          </Menu.Item>
           <Menu.Item leftSection={<MonitorSmartphone size={16} />} onClick={() => setPanel('绑定手机号')}>
             绑定手机号
           </Menu.Item>

@@ -69,7 +69,7 @@ describe('临时分享链接 HTTP', () => {
     const server = await createTestServer({config: {now: () => now, sessionSecret: SECRET}});
     try {
       assert.equal((await send(server, 'POST', '/api/auth/register',
-        { email: 'share@example.test', password: TEST_PASSWORD })).status, 201);
+        { email: 'share@example.test', password: TEST_PASSWORD, displayName: '测试用户' })).status, 201);
       const noteId = crypto.randomUUID();
       const expired = issueShareToken(noteId, SECRET, now - SHARE_LINK_TTL_MS);
       const issued = issueShareToken(noteId, SECRET, now);

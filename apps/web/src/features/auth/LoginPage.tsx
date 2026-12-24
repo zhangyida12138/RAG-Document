@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, PasswordInput, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { validateLogin } from '@ragdoc/contracts';
+import { validateLogin, validateRegister, DISPLAY_NAME_MAX_LENGTH } from '@ragdoc/contracts';
 import type { FieldError } from '@ragdoc/contracts';
 
 import { login } from '../../api/auth.ts';
@@ -16,7 +16,7 @@ import { ArrowRightIcon } from '../../components/icons.tsx';
 import { useSession } from './session.tsx';
 import classes from './LoginPage.module.css';
 
-const FIELD_ORDER = ['email', 'password'] as const;
+const FIELD_ORDER = ['email', 'displayName', 'password'] as const;
 
 type FieldKey = (typeof FIELD_ORDER)[number];
 
@@ -31,7 +31,7 @@ type Failure = {
 function toFieldErrors(errors: readonly FieldError[]): FieldErrors {
   const next: FieldErrors = {};
   for (const error of errors) {
-    if (error.field === 'email' || error.field === 'password') {
+    if (error.field === 'displayName' || error.field === 'email' || error.field === 'password') {
       if (next[error.field] === undefined) {
         next[error.field] = error.message;
       }
@@ -90,6 +90,7 @@ export function LoginPage() {
   const returnTo = resolveReturnTo(searchParams.get('returnTo'));
 
   const [register, setRegister] = useState(false);
+  const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
@@ -127,11 +128,10 @@ export function LoginPage() {
     }
 
     // 客户端先跑一遍共享契约，避免可预判的往返；服务端仍会再校验一次
-    const validation = validateLogin({ email, password });
+    const validation = register ? validateRegister({ email, displayName, password }) : validateLogin({ email, password });
     if (!validation.ok) {
       const fields = toFieldErrors(validation.errors);
       setFieldErrors(fields);
-      message.error(fields.email || fields.password || '请检查登录信息');
       focusFirstInvalid(fields);
       return;
     }
@@ -191,7 +191,7 @@ export function LoginPage() {
                 disabled={pending}
                 value={email}
                 aria-invalid={fieldErrors.email !== undefined}
-                error={!!fieldErrors.email}
+                error={fieldErrors.email}
                 onChange={(event) => {
                   setEmail(event.currentTarget.value);
                   if (fieldErrors.email !== undefined) {
@@ -200,10 +200,29 @@ export function LoginPage() {
                 }}
               />
 
+              {register && (
+                <TextInput
+                  name="displayName"
+                  label="昵称"
+                  placeholder="协作时显示的名字"
+                  autoComplete="nickname"
+                  maxLength={DISPLAY_NAME_MAX_LENGTH}
+                  required
+                  withAsterisk={false}
+                  disabled={pending}
+                  size="md"
+                  value={displayName}
+                  error={fieldErrors.displayName}
+                  onChange={event => {
+                    setDisplayName(event.currentTarget.value);
+                    setFieldErrors(prev => ({ ...prev, displayName: undefined }));
+                  }}
+                />
+              )}
               <PasswordInput
                 name="password"
                 label="密码"
-                placeholder="请输入密码"
+                placeholder={register ? "请输入 10 至 200 位密码" : "请输入密码"}
                 autoComplete={register ? 'new-password' : 'current-password'}
                 size="md"
                 withAsterisk={false}
@@ -211,7 +230,7 @@ export function LoginPage() {
                 disabled={pending}
                 value={password}
                 aria-invalid={fieldErrors.password !== undefined}
-                error={!!fieldErrors.password}
+                error={fieldErrors.password}
                 onChange={(event) => {
                   setPassword(event.currentTarget.value);
                   if (fieldErrors.password !== undefined) {

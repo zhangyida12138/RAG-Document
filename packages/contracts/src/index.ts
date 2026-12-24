@@ -143,7 +143,7 @@ export type PublicUser = {
 export type RegisterRequest = {
   email: string;
   password: string;
-  displayName?: string;
+  displayName: string;
 };
 
 export type LoginRequest = {
@@ -220,10 +220,12 @@ function checkPassword(raw: string | undefined, errors: FieldError[]): string | 
   return raw;
 }
 
-function checkDisplayName(raw: string | undefined, errors: FieldError[]): string | undefined {
-  if (raw === undefined) return undefined;
-  const trimmed = raw.trim();
-  if (trimmed.length === 0) return undefined;
+export function checkDisplayName(raw: string | undefined, errors: FieldError[]): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed || /[\r\n\t]/.test(trimmed)) {
+    errors.push({ field: 'displayName', message: '请输入有效昵称' });
+    return undefined;
+  }
   if (trimmed.length > DISPLAY_NAME_MAX_LENGTH) {
     errors.push({
       field: 'displayName',
@@ -243,12 +245,12 @@ export function validateRegister(payload: unknown): ValidationResult<RegisterReq
   const email = checkEmail(readString(body, 'email'), errors);
   const password = checkPassword(readString(body, 'password'), errors);
   const displayName = checkDisplayName(readString(body, 'displayName'), errors);
-  if (errors.length > 0 || email === undefined || password === undefined) {
+  if (errors.length > 0 || email === undefined || password === undefined || displayName === undefined) {
     return { ok: false, errors };
   }
   return {
     ok: true,
-    value: displayName === undefined ? { email, password } : { email, password, displayName },
+    value: { email, password, displayName },
   };
 }
 

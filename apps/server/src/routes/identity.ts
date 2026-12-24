@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import { checkDisplayName, type FieldError } from '@ragdoc/contracts';
 import type { Pool, RowDataPacket } from 'mysql2/promise';
 import type { RequestContext } from '../http/context.ts';
 import { errors } from '../http/errors.ts';
@@ -8,7 +9,7 @@ import { finishLogin, requireSession } from './auth.ts';
 
 type Provider = 'wechat' | 'feishu';
 type Social = { kind: Provider; subject: string };
-type Flow = { expires: number; provider: Provider; state: string; social?: Social; ticket?: string };
+type Flow = { expires: number; provider?: Provider; state?: string; social?: Social; ticket?: string; verifiedPhone?: string };
 const flows = new Map<string, Flow>();
 const invalid = (message: string) => errors.validation(message, []);
 const nonce = () => randomBytes(24).toString('hex');
@@ -67,19 +68,24 @@ async function exchange(kind: Provider, id: string, secret: string, redirect: st
 }
 
 // Only called after the SMS service confirms possession of the normalized number.
-export async function linkVerifiedPhone(pool: Pool, phone: string, social?: Social, existing?: string) {
+export async function linkVerifiedPhone(pool: Pool, phone: string, social?: Social, existing?: string, name?: string) {
   const db = await pool.getConnection();
   try {
     await db.beginTransaction();
     const [rows] = await db.execute<RowDataPacket[]>(
       "SELECT user_id FROM login_identities WHERE kind='phone' AND subject=? FOR UPDATE", [phone]);
     const owner = rows[0]?.user_id as string | undefined;
+    if (owner && name) throw invalid('手机号已注册，请重新登录');
     if (existing && owner && owner !== existing) throw invalid('手机号已绑定其他账号，请使用原账号登录');
     const id = owner ?? existing ?? randomUUID();
     if (!owner && !existing) {
+      if (!name) {
+        await db.rollback();
+        return null;
+      }
       const hash = await hashPassword(nonce());
       await db.execute('INSERT INTO users(id,email,password_hash,display_name,created_at,updated_at) VALUES(?,?,?,?,NOW(3),NOW(3))',
-        [id, id + '@phone.invalid', hash, '用户' + id.slice(0, 6)]);
+        [id, id + '@phone.invalid', hash, name]);
     }
     const insert = 'INSERT INTO login_identities(kind,subject,user_id) VALUES(?,?,?)';
     if (!owner) await db.execute(insert, ['phone', phone, id]);
@@ -124,10 +130,28 @@ export async function identity(ctx: RequestContext) {
   for (const [key, entry] of flows) if (entry.expires <= ctx.now) flows.delete(key);
   const cookie = ctx.cookies.rag_login ?? '';
   const flow = flows.get(cookie);
+  function remember(entry: Omit<Flow, 'expires'>) {
+    if (flows.size >= 5000) throw errors.rateLimited(60);
+    const key = nonce();
+    flows.set(key, { ...entry, expires: ctx.now + 600000 });
+    ctx.res.setHeader('Set-Cookie', 'rag_login=' + key + '; Path=/api/auth/identity; HttpOnly; SameSite=Lax; Max-Age=600' +
+      (ctx.config.cookieSecure ? '; Secure' : ''));
+  }
   async function login(id: string) {
     const user = await ctx.stores.users.findById(id);
     if (!user) throw errors.invalidCredentials();
     return finishLogin(ctx, user);
+  }
+  if (action === 'completeRegistration') {
+    if (!flow?.verifiedPhone || !flow.ticket || flow.ticket !== value('ticket'))
+      throw invalid('验证已失效，请重新登录');
+    const fields: FieldError[] = [];
+    const name = checkDisplayName(value('displayName'), fields);
+    if (!name) throw errors.validation(fields[0]!.message, fields);
+    flows.delete(cookie);
+    const id = await linkVerifiedPhone(pool, flow.verifiedPhone, flow.social, undefined, name);
+    if (!id) throw invalid('注册失败，请重新登录');
+    return login(id);
   }
   if (action === 'start' || action === 'exchange') {
     const kind = value('provider');
@@ -136,11 +160,8 @@ export async function identity(ctx: RequestContext) {
     const secret = env[kind.toUpperCase() + '_APP_SECRET']!;
     const redirect = new URL('/login?provider=' + kind, origin).href;
     if (action === 'start') {
-      if (flows.size >= 5000) throw errors.rateLimited(60);
-      const state = nonce(), key = nonce();
-      flows.set(key, { state, provider: kind, expires: ctx.now + 600000 });
-      ctx.res.setHeader('Set-Cookie', 'rag_login=' + key + '; Path=/api/auth/identity; HttpOnly; SameSite=Lax; Max-Age=600' +
-        (ctx.config.cookieSecure ? '; Secure' : ''));
+      const state = nonce();
+      remember({ state, provider: kind });
       const query = new URLSearchParams({ redirect_uri: redirect, response_type: 'code', state });
       if (kind === 'wechat') {
         query.set('appid', id);
@@ -176,11 +197,16 @@ export async function identity(ctx: RequestContext) {
     throw invalid('请输入短信验证码');
   const existing = action === 'bind' ? (await requireSession(ctx)).user.id : undefined;
   const social = action === 'link' ? flow?.social : undefined;
-  if (action === 'link' && (!social || flow?.ticket !== value('ticket'))) throw invalid('授权已失效，请重新登录');
+  if (action === 'link' && (!social || flow?.verifiedPhone || flow?.ticket !== value('ticket'))) throw invalid('授权已失效，请重新登录');
   limit('verify:' + number, 8);
   await sms(number, value('code'));
   if (social && !flows.delete(cookie)) throw invalid('授权已失效');
   const id = await linkVerifiedPhone(pool, number, social, existing);
+  if (!id) {
+    const ticket = nonce();
+    remember({ verifiedPhone: number, ticket, social });
+    return reply({ registrationTicket: ticket });
+  }
   if (existing) return reply({ bound: true });
   return login(id);
 }

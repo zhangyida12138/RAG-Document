@@ -55,7 +55,7 @@ infra/migrations/0001_users_sessions.sql # users / sessions 建表
 | --- | --- | --- | --- | --- |
 | GET | `/api/health` | — | 200 `{ status: "ok" }` | — |
 | GET | `/api/auth/csrf` | — | 200 `{ csrfToken }` + `Set-Cookie: rag_csrf` | — |
-| POST | `/api/auth/register` | `{ email, password, displayName? }` | 201 `{ user }` + `Set-Cookie: rag_sid` | 400 `VALIDATION_ERROR` / 409 `EMAIL_TAKEN` / 403 `CSRF_INVALID` `ORIGIN_NOT_ALLOWED` / 429 `RATE_LIMITED` |
+| POST | `/api/auth/register` | `{ email, password, displayName }` | 201 `{ user }` + `Set-Cookie: rag_sid` | 400 `VALIDATION_ERROR` / 409 `EMAIL_TAKEN` / 403 `CSRF_INVALID` `ORIGIN_NOT_ALLOWED` / 429 `RATE_LIMITED` |
 | POST | `/api/auth/login` | `{ email, password }` | 200 `{ user }` + `Set-Cookie: rag_sid` | 400 `VALIDATION_ERROR` / 401 `INVALID_CREDENTIALS` / 403 `ACCOUNT_DISABLED` `CSRF_INVALID` `ORIGIN_NOT_ALLOWED` / 429 `RATE_LIMITED` |
 | POST | `/api/auth/logout` | — | 200 `{ ok: true }` + 清除 Cookie | 401 `UNAUTHENTICATED` / 403 `CSRF_INVALID` `ORIGIN_NOT_ALLOWED` |
 | GET | `/api/auth/session` | — | 200 `{ user, session: { id, createdAt, lastUsedAt, expiresAt } }` | 401 `UNAUTHENTICATED` |

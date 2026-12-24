@@ -91,7 +91,7 @@ describe('HTTP 契约', () => {
     const csrfToken = await server.ensureCsrf();
     const response = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: '测试用户' },
       headers: { [CSRF_HEADER_NAME]: csrfToken },
     });
     assert.equal(response.status, 201);

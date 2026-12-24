@@ -6,7 +6,8 @@
 import {
   CSRF_COOKIE_NAME,
   CSRF_HEADER_NAME,
-  DISPLAY_NAME_MAX_LENGTH,
+  checkDisplayName,
+  type FieldError,
   ERROR_CODES,
   SESSION_COOKIE_NAME,
   normalizeEmail,
@@ -124,12 +125,6 @@ function readUserAgent(ctx: RequestContext): string | null {
   return raw.slice(0, 512);
 }
 
-/** 昵称缺省取邮箱本地部分，避免把完整邮箱暴露在界面与协作光标上。 */
-function defaultDisplayName(email: string): string {
-  const localPart = email.split('@')[0] ?? email;
-  return localPart.slice(0, DISPLAY_NAME_MAX_LENGTH);
-}
-
 /** 设备标签按 User-Agent 粗分类，供后续会话列表与「撤销指定设备」使用。 */
 function readDeviceLabel(ctx: RequestContext): string | null {
   const raw = ctx.req.headers['user-agent'];
@@ -178,8 +173,7 @@ export async function handleRegister(ctx: RequestContext): Promise<void> {
     throw errors.validation('注册信息校验未通过', validation.errors);
   }
 
-  const { email, password } = validation.value;
-  const displayName = validation.value.displayName ?? defaultDisplayName(email);
+  const { email, password, displayName } = validation.value;
   const passwordHash = await hashPassword(password);
 
   let user: UserRecord;
@@ -283,9 +277,9 @@ export async function updateProfile(ctx: RequestContext) {
   const payload = await readJsonBody(ctx.req, 96000);
   if (!payload || typeof payload !== 'object') throw errors.validation('资料格式错误', []);
   const { displayName, avatar } = payload as Record<string, unknown>;
-  const name = typeof displayName === 'string' ? displayName.trim() : '';
-  if (!name || name.length > DISPLAY_NAME_MAX_LENGTH || /[\r\n\t]/.test(name))
-    throw errors.validation('昵称应为 1 到 40 个字符', []);
+  const fields: FieldError[] = [];
+  const name = checkDisplayName(typeof displayName === 'string' ? displayName : undefined, fields);
+  if (!name) throw errors.validation(fields[0]!.message, fields);
   let image: Buffer | undefined;
   if (avatar !== undefined && avatar !== null) {
     const prefix = 'data:image/jpeg;base64,';
@@ -343,7 +337,7 @@ export async function changePassword(ctx: RequestContext) {
   if (
     typeof current !== 'string' ||
     typeof password !== 'string' ||
-    !validateRegister({ email: user.email, password }).ok ||
+    !validateLogin({ email: user.email, password }).ok ||
     password === current
   )
     throw errors.validation('请使用与当前密码不同的 10 至 200 位密码', []);

@@ -1,5 +1,6 @@
 import { ErrorMessage, message } from '../../components/message.tsx';
 import type { ReactNode } from 'react';
+import { DISPLAY_NAME_MAX_LENGTH } from '@ragdoc/contracts';
 import classes from './LoginPage.module.css';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Divider, Group, Stack, Tabs, Text, TextInput } from '@mantine/core';
@@ -27,6 +28,8 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
   const [failed, setFailed] = useState(false);
   const [phoneMode, setPhoneMode] = useState(bind);
   const [ticket, setTicket] = useState('');
+  const [registration, setRegistration] = useState('');
+  const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -89,6 +92,18 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
   }
   if (bound) return <Alert color="teal">手机号已绑定，可使用短信验证码登录此账号。</Alert>;
   if (register) return <Stack gap="sm">{children}</Stack>;
+  if (registration) return (
+    <Stack gap="sm">
+      <Text size="sm">手机号已验证，填写昵称即可完成注册。</Text>
+      <TextInput autoFocus required label="昵称" autoComplete="nickname" maxLength={DISPLAY_NAME_MAX_LENGTH}
+        value={name} onChange={event => setName(event.currentTarget.value)} disabled={busy} />
+      <Button disabled={!name.trim() || busy} onClick={() => run(async () => {
+        await postJson(endpoint, { action: 'completeRegistration', ticket: registration, displayName: name });
+        location.replace(target.current);
+      })}>注册并登录</Button>
+      <Button variant="subtle" disabled={busy} onClick={() => location.replace('/login')}>返回登录</Button>
+    </Stack>
+  );
   const phoneForm = (
     <Stack gap="sm">
           <Text size="sm">{bind ? '验证后将手机号绑定到当前账号。' :
@@ -104,7 +119,9 @@ export function OtherLogin({ bind = false, returnTo = '/', register, pending, ch
             })}>{wait ? wait + ' 秒后重发' : '发送验证码'}</Button>
           </Group>
           <Button disabled={!phone || !code || busy} onClick={() => run(async () => {
-            await postJson(endpoint, { action: bind ? 'bind' : ticket ? 'link' : 'login', phone, code, ticket });
+            const result = await postJson<{ registrationTicket?: string }>(endpoint,
+              { action: bind ? 'bind' : ticket ? 'link' : 'login', phone, code, ticket });
+            if (result.registrationTicket) return setRegistration(result.registrationTicket);
             if (bind) setBound(true);
             else location.replace(target.current);
           })}>{bind ? '确认绑定' : '验证并登录'}</Button>

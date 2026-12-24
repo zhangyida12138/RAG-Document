@@ -132,20 +132,23 @@ function Icon({
   name,
   active,
   shortcut,
+  historyKeys,
   action,
   children,
 }: {
   name: string;
   active?: boolean;
   shortcut?: string;
+  historyKeys?: string;
   action: () => void;
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip label={shortcut ? name + " · " + shortcut : name} openDelay={350}>
+    <Tooltip label={shortcut || historyKeys ? name + ' · ' + (shortcut ?? historyKeys?.replaceAll('Control', 'Ctrl').replaceAll(' ', ' / ')) : name} openDelay={350}>
       <ActionIcon
         aria-label={name}
-        aria-keyshortcuts={shortcut}
+        aria-keyshortcuts={shortcut ?? historyKeys}
+        data-numbered={shortcut ? true : undefined}
         aria-pressed={active}
         size={32}
         radius="md"
@@ -997,11 +1000,21 @@ export default function Board({
     const board = el.parentElement!.parentElement!;
     function shortcut(e: KeyboardEvent) {
       if (readOnly || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.repeat ||
-          e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !/^[0-9]$/.test(e.key) ||
+          e.altKey ||
           !(e.target instanceof HTMLElement) || e.target.isContentEditable ||
           e.target.closest('input, textarea, select, [role="textbox"], [role="combobox"], [role="spinbutton"], [role="menu"]'))
         return;
       if (!board.contains(e.target) && (boardId || e.target !== document.body || document.querySelector('[role="dialog"]'))) return;
+      const key = e.key.toLowerCase();
+      if (e.ctrlKey || e.metaKey) {
+        if (key !== 'z' && !(e.ctrlKey && !e.shiftKey && key === 'y')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (key === 'y' || e.shiftKey) undo.redo();
+        else undo.undo();
+        return;
+      }
+      if (e.shiftKey || !/^[0-9]$/.test(key)) return;
       e.preventDefault();
       if (e.key === '0') importButton.current?.click();
       else choose(basic[Number(e.key) - 1]![0]);
@@ -1049,11 +1062,6 @@ export default function Board({
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         remove();
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
-        e.preventDefault();
-        if (e.shiftKey) undo.redo();
-        else undo.undo();
       }
       if (
         selection.size === 1 &&
@@ -1183,10 +1191,10 @@ export default function Board({
                 control.current?.changeColor(next);
               }} />
             <span className={styles.line} />
-            <Icon name="撤销" action={() => control.current?.undo()}>
+            <Icon name="撤销" historyKeys="Control+Z Meta+Z" action={() => control.current?.undo()}>
               <Undo2 size={17} />
             </Icon>
-            <Icon name="重做" action={() => control.current?.redo()}>
+            <Icon name="重做" historyKeys="Control+Y Control+Shift+Z Meta+Shift+Z" action={() => control.current?.redo()}>
               <Redo2 size={17} />
             </Icon>
           </div>

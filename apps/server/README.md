@@ -46,7 +46,7 @@ npm start
 | --- | --- | --- | --- |
 | GET | `/api/health` | 否 | `{ "status": "ok" }` |
 | GET | `/api/auth/csrf` | 否 | 下发签名双提交令牌：响应体 `{ csrfToken }` + 非 HttpOnly Cookie `rag_csrf` |
-| POST | `/api/auth/register` | CSRF | `{ email, password, displayName? }` → `201 { user }`，同时建立会话 |
+| POST | `/api/auth/register` | CSRF | `{ email, password, displayName }` → `201 { user }`，同时建立会话 |
 | POST | `/api/auth/login` | CSRF | `{ email, password }` → `200 { user }`，建立新会话（多端各自独立） |
 | POST | `/api/auth/logout` | 会话 + CSRF | 撤销当前会话并清除 Cookie → `200 { ok: true }` |
 | GET | `/api/auth/session` | 会话 | `200 { user, session }`；无/过期/已撤销/账号停用 → `401 UNAUTHENTICATED` |
@@ -65,7 +65,7 @@ npm start
 curl.exe -c jar.txt -s http://127.0.0.1:3000/api/auth/csrf
 :: 从响应体 csrfToken 取出后：
 curl.exe -b jar.txt -c jar.txt -H "Content-Type: application/json" -H "X-CSRF-Token: <csrfToken>" ^
-  -d "{\"email\":\"ada@example.com\",\"password\":\"correct-horse-battery\"}" ^
+  -d "{\"email\":\"ada@example.com\",\"password\":\"correct-horse-battery\",\"displayName\":\"Ada\"}" ^
   http://127.0.0.1:3000/api/auth/register
 curl.exe -b jar.txt http://127.0.0.1:3000/api/notes
 ```

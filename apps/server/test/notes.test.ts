@@ -22,7 +22,7 @@ async function register(server: TestServer, email: string): Promise<void> {
   const csrfToken = await server.ensureCsrf();
   const response = await server.request('/api/auth/register', {
     method: 'POST',
-    body: { email, password: TEST_PASSWORD },
+    body: { email, password: TEST_PASSWORD, displayName: '测试用户' },
     headers: { [CSRF_HEADER_NAME]: csrfToken },
   });
   assert.equal(response.status, 201);

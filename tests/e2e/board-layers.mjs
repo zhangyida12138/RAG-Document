@@ -22,7 +22,7 @@ try {
   const headers = { 'x-csrf-token': await server.ensureCsrf() };
   async function register() {
     const response = await server.request('/api/auth/register', {
-      method: 'POST', headers, body: { email: randomUUID() + '@example.com', password: TEST_PASSWORD },
+      method: 'POST', headers, body: { email: randomUUID() + '@example.com', password: TEST_PASSWORD, displayName: '测试用户' },
     });
     assert.equal(response.status, 201);
     ids.push((await response.json()).user.id);
@@ -80,6 +80,19 @@ try {
   await page.getByRole('button', { name: '撤销', exact: true }).click();
   await pixel(130, green);
   await page.getByRole('button', { name: '重做', exact: true }).click();
+  await pixel(130, red);
+  await canvas.focus();
+  await page.keyboard.press('Control+z');
+  await pixel(130, green);
+  await page.getByLabel('文档标题').focus();
+  await page.keyboard.press('Control+y');
+  await pixel(130, green);
+  await canvas.focus();
+  await page.keyboard.press('Control+y');
+  await pixel(130, red);
+  await page.keyboard.press('Control+z');
+  await pixel(130, green);
+  await page.keyboard.press('Control+Shift+z');
   await pixel(130, red);
   await move(80, '向下一层');
   await pixel(130, green);

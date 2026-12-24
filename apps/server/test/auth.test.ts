@@ -22,7 +22,7 @@ async function register(
   const csrfToken = await server.ensureCsrf();
   return server.request('/api/auth/register', {
     method: 'POST',
-    body: payload,
+    body: { displayName: 'Alice', ...payload },
     headers: { [CSRF_HEADER_NAME]: csrfToken },
   });
 }
@@ -214,7 +214,7 @@ describe('会话与 CSRF', () => {
     const csrfToken = await server.ensureCsrf();
     const missingHeader = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: 'Alice' },
     });
     assert.equal(missingHeader.status, 403);
     assert.equal(((await missingHeader.json()) as ApiErrorBody).error.code, 'CSRF_INVALID');
@@ -222,7 +222,7 @@ describe('会话与 CSRF', () => {
     const tampered = `${csrfToken.slice(0, -3)}aaa`;
     const forged = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: 'Alice' },
       headers: { [CSRF_HEADER_NAME]: tampered, cookie: `rag_csrf=${tampered}` },
     });
     assert.equal(forged.status, 403);
@@ -230,7 +230,7 @@ describe('会话与 CSRF', () => {
 
     const mismatched = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: 'Alice' },
       headers: { [CSRF_HEADER_NAME]: `${csrfToken}x` },
     });
     assert.equal(mismatched.status, 403);
@@ -244,7 +244,7 @@ describe('会话与 CSRF', () => {
     const csrfToken = await server.ensureCsrf();
     const blocked = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: 'Alice' },
       headers: { [CSRF_HEADER_NAME]: csrfToken },
       origin: 'http://evil.example.com',
     });
@@ -253,7 +253,7 @@ describe('会话与 CSRF', () => {
 
     const allowed = await server.request('/api/auth/register', {
       method: 'POST',
-      body: { email: 'alice@example.com', password: TEST_PASSWORD },
+      body: { email: 'alice@example.com', password: TEST_PASSWORD, displayName: 'Alice' },
       headers: { [CSRF_HEADER_NAME]: csrfToken },
       origin: TEST_ALLOWED_ORIGIN,
     });

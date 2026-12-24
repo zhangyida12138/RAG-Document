@@ -22,7 +22,7 @@ try {
   const headers = { 'x-csrf-token': await server.ensureCsrf() };
   async function register() {
     const response = await server.request('/api/auth/register', {
-      method: 'POST', headers, body: { email: randomUUID() + '@example.com', password: TEST_PASSWORD },
+      method: 'POST', headers, body: { email: randomUUID() + '@example.com', password: TEST_PASSWORD, displayName: '测试用户' },
     });
     assert.equal(response.status, 201);
     ids.push((await response.json()).user.id);

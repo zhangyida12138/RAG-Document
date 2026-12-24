@@ -7,7 +7,7 @@ const server = await createTestServer();
 try {
   const headers = { [CSRF_HEADER_NAME]: await server.ensureCsrf() };
   const account = await server.request('/api/auth/register', {
-    method: 'POST', headers, body: { email: 'zip@example.com', password: TEST_PASSWORD },
+    method: 'POST', headers, body: { email: 'zip@example.com', password: TEST_PASSWORD, displayName: '测试用户' },
   });
   assert.equal(account.status, 201);
   let admin = false;
