@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Center, Loader, Stack, Text } from '@mantine/core';
+import { PageLoading } from '../../components/PageLoading.tsx';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { PublicUser } from '@ragdoc/contracts';
 
@@ -68,25 +68,12 @@ export function useSession(): SessionContextValue {
 }
 
 /** 会话探测中的占位：避免受保护内容先闪一下再跳走。 */
-export function SessionGateLoading() {
-  return (
-    <Center mih="60vh" role="status" aria-live="polite">
-      <Stack align="center" gap="xs">
-        <Loader size="sm" />
-        <Text size="sm" c="var(--app-muted)">
-          正在恢复会话…
-        </Text>
-      </Stack>
-    </Center>
-  );
-}
-
 export function RequireAuth({ children }: { children: ReactNode }) {
   const { state } = useSession();
   const location = useLocation();
 
   if (state.status === 'loading') {
-    return <SessionGateLoading />;
+    return <PageLoading />;
   }
   if (state.status === 'anonymous') {
     const returnTo = `${location.pathname}${location.search}${location.hash}`;

@@ -36,6 +36,8 @@ try {
     return { name, value, url: origin };
   }));
   await page.goto(origin + '/library');
+  const legacy = 'ragdoc.' + ids[0] + '.null.stars';
+  await page.evaluate(([key,id]) => localStorage.setItem(key, JSON.stringify([id])), [legacy,a.id]);
   const menu = page.getByRole('button', {name:'管理 · 乙文档'});
   async function choose(name) {
     await menu.click();
@@ -53,13 +55,41 @@ try {
   await page.goto(origin + '/#' + b.id);
   await page.getByLabel('已归档', {exact:true}).waitFor();
   await page.locator('.tiptap').getByText('保留正文').first().waitFor();
+  await page.waitForFunction(key => !localStorage.getItem(key), legacy);
+  assert.deepEqual((await (await server.request('/api/favorites')).json()).ids, [a.id]);
   assert.equal(await page.getByLabel('更多操作 · 乙文档').count(), 0);
   await page.goto(origin + '/library#archived');
   await choose('取消归档');
   await menu.waitFor({state:'hidden'});
   await page.getByText('全部',{exact:true}).click();
   await menu.waitFor();
+  assert.equal(await page.title(), '我的知识库');
+  const documentStart = () => page.evaluate(() => performance.timeOrigin);
+  const initialStart = await documentStart();
+  await page.getByRole('link', { name: '回收站' }).click();
+  await page.getByRole('heading', { name: '回收站' }).waitFor();
+  assert.equal(await page.title(), '回收站');
+  await page.getByRole('link', { name: '我的知识库' }).click();
+  await menu.waitFor();
+  await page.getByRole('link', { name: b.title }).click();
+  await page.locator('.tiptap').waitFor();
+  assert.equal(await page.title(), b.title);
+  assert.equal(await documentStart(), initialStart);
+  // The admin UI is tested with an empty response, without granting the test user admin rights.
+  await page.route('**/api/admin?*', route => route.fulfill({ json: { accounts: [], more: false } }));
+  for (const [path, title] of [['admin', '后台管理'], ['trash', '回收站'], ['library', '我的知识库']]) {
+    await page.goto(origin + '/' + path);
+    await page.getByRole('link', { name: '返回工作区' }).waitFor();
+    assert.equal(await page.title(), title);
+    const start = await documentStart();
+    await page.getByRole('link', { name: '返回工作区' }).click();
+    await page.locator('.tiptap').waitFor();
+    assert.equal(await documentStart(), start);
+  }
   await register();
+  assert.deepEqual((await (await server.request('/api/favorites')).json()).ids, []);
+  const favorite = await server.request('/api/favorites', {method:'POST',headers,body:{id:a.id,starred:true}});
+  assert.equal(favorite.status,404);
   const denied = await server.request('/api/library', {method:'POST',headers,body:{id:a.id,organization:'filed'}});
   assert.equal(denied.status,404);
   console.log('Article organization OK');

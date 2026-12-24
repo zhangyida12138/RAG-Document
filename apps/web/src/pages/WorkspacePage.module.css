@@ -32,6 +32,34 @@
 .headerInner,.controls,.trail { display:flex; align-items:center; gap:6px; min-width:0; }
 .headerInner {height:100%;padding:0 14px;border-bottom:1px solid var(--app-surface-border)}
 .trail {max-width:36vw;overflow:hidden}
+.favorite {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 31px;
+  padding: 0 10px;
+  border: 1px solid var(--app-surface-border);
+  border-radius: 9px;
+  background: var(--app-surface);
+  color: var(--app-fg);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.favorite svg { color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-4)); }
+.favorite:hover, .favorite[aria-pressed='true'] {
+  color: light-dark(var(--mantine-color-yellow-9), var(--mantine-color-yellow-3));
+  background: color-mix(in srgb, var(--mantine-color-yellow-5) 14%, var(--app-surface));
+  border-color: color-mix(in srgb, var(--mantine-color-yellow-7) 40%, transparent);
+}
+.favorite:disabled { opacity: .6; cursor: progress; }
+@media (max-width: 62em) {
+  .favorite { width: 34px; height: 34px; padding: 0; }
+  .favorite span { display: none; }
+}
 .trail button {color:var(--app-muted);border:none;background:none;font:inherit;font-size:13px;white-space:nowrap;cursor:pointer;max-width:130px;overflow:hidden;text-overflow:ellipsis}
 .trail button:disabled{cursor:default}
 .feedback {max-width:22vw;white-space:nowrap;overflow:hidden;margin-left:6px}

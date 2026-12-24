@@ -7,7 +7,7 @@ import { ArticleMenu } from './ArticleMenu.tsx';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { useLocalStorage } from '@mantine/hooks';
 import { postJson } from '../../api/http.ts';
-import { changeNode, spaceId } from './api.ts';
+import { changeNode, currentSpaceId } from './api.ts';
 import {
   Search,
   X,
@@ -174,7 +174,7 @@ export function DocumentTree({
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
 
   const [folded, setFolded] = useLocalStorage<string[]>({
-    key: 'ragdoc.folds.' + (spaceId ?? 'personal'),
+    key: 'ragdoc.folds.' + (currentSpaceId() ?? 'personal'),
     defaultValue: [],
   });
   const collapsed = useMemo(() => new Set(folded), [folded]);

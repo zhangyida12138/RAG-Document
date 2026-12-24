@@ -46,6 +46,7 @@
   outline: none;
   box-shadow: none;
   min-height: max(280px, 55dvh);
+  padding-bottom: 3em;
   font-size:var(--writing-size,16px);
   line-height:var(--writing-line,1.7);
   scroll-margin-bottom:65px;

@@ -22,7 +22,7 @@ import {
 } from 'lucide-react';
 import { settleChanges } from './live.ts';
 import { Spaces, type Space } from './Spaces.tsx';
-import { createShareLink, spaceId } from './api.ts';
+import { createShareLink, currentSpaceId } from './api.ts';
 import { useEffect, useState } from 'react';
 import { Button, Group, Menu, Modal, Select, Stack, Text, TextInput } from '@mantine/core';
 import { openFind } from './findCommands.ts';
@@ -63,6 +63,7 @@ export function Actions({
   const user = state.status === 'authenticated' ? state.user : undefined;
   const settings = panel && panel !== '管理空间成员' && panel !== '导入' && panel !== '导出' && panel !== '共享文档' && panel !== '移入回收站' ? panel : null;
   const manage = panel === '管理空间成员';
+  const spaceId = currentSpaceId();
   const readOnly = !!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader');
   const can = useCan();
   const canCreate = can('read') && can('create') && !readOnly && !doc.creating;

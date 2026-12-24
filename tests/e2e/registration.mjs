@@ -49,8 +49,38 @@ try {
   await page.getByLabel('文档标题').press('Enter');
   await page.locator('.tiptap:focus').waitFor();
   await page.keyboard.insertText('准备验收编辑器');
+  const body = page.locator('.tiptap');
+  const blank = async () => {
+    const box = await body.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height - 20);
+    assert(await body.evaluate(el => document.activeElement === el &&
+      el.lastElementChild.contains(getSelection().anchorNode)));
+  };
+  await blank();
+  await blank();
+  assert.deepEqual(await body.locator(':scope > p').allTextContents(), ['准备验收编辑器', '']);
+  await page.keyboard.insertText('第二段');
+  assert.equal(await body.locator(':scope > p').last().textContent(), '第二段');
   await button('收藏文档').click();
   await button('取消收藏').waitFor();
+  const noteId = new URL(page.url()).hash.slice(1);
+  const peer = await browser.newPage({ viewport: { width: 375, height: 812 } });
+  peer.setDefaultTimeout(10000);
+  await peer.goto(origin + '/login');
+  await peer.fill('[name=email]', email);
+  await peer.fill('[name=password]', TEST_PASSWORD);
+  await peer.click('button[type=submit]');
+  await peer.getByRole('button', { name: '取消收藏', exact: true }).click();
+  await peer.getByRole('button', { name: '收藏文档', exact: true }).waitFor();
+  await peer.close();
+  // An older browser's local list must not resurrect a removed favorite.
+  const key = 'ragdoc.' + user.id + '.null.stars';
+  await page.evaluate(([key, id]) => localStorage.setItem(key, JSON.stringify([id])), [key, noteId]);
+  await page.reload();
+  await button('收藏文档').click();
+  await button('取消收藏').waitFor();
+  assert.equal(await page.evaluate(key => localStorage.getItem(key), key), null);
+  assert.deepEqual((await (await page.request.get(origin + '/api/favorites')).json()).ids, [noteId]);
   await button('设置').click();
   await page.getByRole('menuitem', { name: '个人资料' }).waitFor();
   await page.getByLabel('个人简介').fill('记录与分享');

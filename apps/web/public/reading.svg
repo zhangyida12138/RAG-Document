@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 86" fill="none">
+  <style>
+    .book{transform-origin:48px 61px;animation:hop 1.6s ease-in-out infinite}
+    .eyes{transform-origin:48px 46px;animation:blink 3.2s infinite}
+    .shadow{transform-origin:48px 77px;animation:shade 1.6s ease-in-out infinite}
+    .leaf{transform-origin:48px 32px;animation:wave 1.6s ease-in-out infinite}
+    @keyframes hop{0%,100%{transform:translateY(1px)}50%{transform:translateY(-5px) rotate(-3deg)}}
+    @keyframes blink{0%,40%,47%,100%{transform:scaleY(1)}44%{transform:scaleY(.08)}}
+    @keyframes shade{50%{transform:scaleX(.72);opacity:.45}}
+    @keyframes wave{50%{transform:rotate(12deg)}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+  <ellipse class="shadow" cx="48" cy="77" rx="27" ry="3" fill="#679d88" fill-opacity=".32"/>
+  <g class="book" stroke="#225945" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">
+    <path class="leaf" fill="#a6d693" d="M48 32Q48 14 65 13 64 25 49 26M48 27Q34 27 32 17 45 16 48 27Z"/>
+    <path fill="#78bba4" d="M12 30Q30 27 48 35 66 27 84 30V69Q65 66 48 73 31 66 12 69Z"/>
+    <path fill="#fffcf0" d="M17 24Q35 23 48 31 61 23 79 24V63Q61 62 48 69 35 62 17 63Z"/>
+    <path stroke="#d6debf" d="M48 34V64"/>
+    <path class="eyes" stroke-width="4.5" d="M34 44v4m28-4v4"/>
+    <path d="M43 52q5 7 10 0"/>
+    <path stroke="#efa797" stroke-width="4" d="M26 52h4m36 0h4"/>
+    <path stroke="#dba343" stroke-width="2" d="M8 16v8m-4-4h8m74-8v10m-5-5h10"/>
+  </g>
+</svg>

@@ -302,7 +302,7 @@ export function useDocument(enabled = true): UseDocumentResult {
       const saved = await saveNow();
       if (!mountedRef.current || seq !== selectSeq.current) return;
       if (!saved) {
-        if (activeIdRef.current) history.replaceState(null, '', '#' + activeIdRef.current);
+        if (activeIdRef.current) history.replaceState(history.state, '', '#' + activeIdRef.current);
         return;
       }
       setCreateError(null);
@@ -418,7 +418,7 @@ export function useDocument(enabled = true): UseDocumentResult {
   );
 
   useEffect(() => {
-    if (activeId) history.replaceState(null, '', '#' + activeId);
+    if (activeId) history.replaceState(history.state, '', '#' + activeId);
     const navigate = () => {
       if (notesRef.current.some((n) => !n.folder && n.id === location.hash.slice(1)))
         selectNote(location.hash.slice(1));

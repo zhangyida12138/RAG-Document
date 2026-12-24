@@ -4,7 +4,7 @@ import { ChevronDown, Layers } from 'lucide-react';
 import { useState } from 'react';
 import { Button, Group, Menu, Modal, Stack, TextInput, Text } from '@mantine/core';
 import { postJson } from '../../api/http.ts';
-import { spaceId } from './api.ts';
+import { currentSpaceId } from './api.ts';
 export type Space = { id: string; name: string; role: 'owner' | 'editor' | 'reader' };
 
 export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => void }) {
@@ -12,6 +12,7 @@ export function Spaces({ spaces, onManage }: { spaces: Space[]; onManage: () => 
   const [mode, setMode] = useState<'create' | 'join'>();
   const [value, setValue] = useState('');
   const [busy, setBusy] = useState(false);
+  const spaceId = currentSpaceId();
   const active = spaces.find((s) => s.id === spaceId);
   const go = (id?: string) => location.assign(id ? '/?space=' + encodeURIComponent(id) : '/');
   async function submit() {

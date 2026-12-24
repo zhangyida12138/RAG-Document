@@ -1,25 +1,25 @@
+import { PageLoading } from '../components/PageLoading.tsx';
+import { CollectionPage, EmptyList, ItemIcon } from './CollectionPage.tsx';
+import styles from './CollectionPage.module.css';
 import { useDocumentClick } from '../features/notes/useDocumentClick.ts';
+import { useNavigate } from 'react-router-dom';
 import { message } from '../components/message.tsx';
 import { useState, useEffect } from 'react';
 import { PublishConfirm } from '../features/notes/PublishConfirm.tsx';
 import { ArticleMenu } from '../features/notes/ArticleMenu.tsx';
 import {
-  Container,
-  Title,
   Button,
   Group,
   Text,
   Stack,
   TextInput,
   SegmentedControl,
-  Paper,
   Menu,
   ActionIcon,
   Modal,
   Badge,
-  Loader,
 } from '@mantine/core';
-import { ArrowLeft, Ellipsis, Folder, FileText, PenTool, Search, Pin } from 'lucide-react';
+import { Ellipsis, Search, Pin } from 'lucide-react';
 import { requestJson, postJson } from '../api/http.ts';
 import type { AccessPolicy, Permission } from '@ragdoc/contracts';
 
@@ -43,6 +43,7 @@ export default function LibraryPage() {
   const [data, setData] = useState<Data>();
   const [q, setQ] = useState('');
   const documentClick = useDocumentClick();
+  const navigate = useNavigate();
   const [filter, setFilter] = useState(location.hash === '#archived' ? '已归档' : '全部');
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -119,7 +120,7 @@ export default function LibraryPage() {
     return [n.space ?? '个人空间', ...names].join(' / ');
   }
   const query = q.trim().toLowerCase();
-  const filtered = items.filter(n => {
+  const filtered = items.filter((n) => {
     if ((filter === '已归档') !== (n.organization === 'filed')) return false;
     if (filter === '已置顶' && n.organization !== 'pinned') return false;
     if (filter === '知识库' && !n.folder) return false;
@@ -129,60 +130,46 @@ export default function LibraryPage() {
     return !query || [n.name, n.title, path(n)].join(' ').toLowerCase().includes(query);
   });
   return (
-    <Container size="md" py="xl">
-      <Stack gap="lg">
-        <Group justify="space-between">
-          <Group>
-            <Title order={2}>我的知识库</Title>
-            {can('read') && can('restore') && (
-              <Button component="a" href="/trash" variant="light" color="gray">
-                回收站
-              </Button>
-            )}
-          </Group>
-          <Button component="a" href="/" variant="subtle" color="gray" leftSection={<ArrowLeft size={16} />}>
-            返回工作区
-          </Button>
-        </Group>
-        <Group justify="space-between">
-          <div style={{ maxWidth: '100%', overflowX: 'auto' }}>
-            <SegmentedControl
-              size="xs"
-              data={['全部', '已置顶', '已归档', '知识库', '草稿', '已发布', '仅自己']}
-              value={filter}
-              onChange={value => {
-                setFilter(value);
-                history.replaceState(history.state, '', value === '已归档' ? '#archived' : location.pathname);
-              }}
-            />
-          </div>
-          <TextInput
-            aria-label="搜索知识库"
-            placeholder="搜索名称、标题或空间"
-            value={q}
-            onChange={(e) => setQ(e.currentTarget.value)}
-            leftSection={<Search size={16} />}
+    <CollectionPage section="library" link={can('read') && can('restore') ? 'trash' : undefined}>
+      <div className={styles.toolbar}>
+        <div className={styles.filters}>
+          <SegmentedControl
+            size="sm"
+            data={['全部', '已置顶', '已归档', '知识库', '草稿', '已发布', '仅自己']}
+            value={filter}
+            onChange={(value) => {
+              setFilter(value);
+              history.replaceState(history.state, '', value === '已归档' ? '#archived' : location.pathname);
+            }}
           />
-        </Group>
-        {!data && (error ? <Button onClick={() => setRefresh(v => v + 1)}>重新加载</Button> : <Loader />)}
-        {data && !filtered.length && (
-          <Text c="dimmed" ta="center" my="xl">
-            没有匹配的内容
-          </Text>
-        )}
-        <Stack gap={8}>
-          {filtered.map((n) => {
-            const Icon = n.folder ? Folder : n.board ? PenTool : FileText;
-            const action = !n.folder || can('rename') || can('archive') || (can('publish') && n.mine);
-            return (
-              <Paper key={n.id} withBorder radius="md" p="md">
-                <Group wrap="nowrap" gap="sm">
-                  {n.organization === 'pinned' ? <Pin size={18} aria-label="已置顶" color="var(--mantine-primary-color-filled)" /> :
-                    <Icon size={18} style={{ flexShrink: 0 }} />}
-                  <div style={{ minWidth: 0, flex: 1 }}>
-                    <Text size="xs" c="dimmed" truncate>
-                      {path(n)}
-                    </Text>
+        </div>
+        <TextInput
+          className={styles.search}
+          aria-label="搜索知识库"
+          placeholder="搜索名称、标题或空间"
+          value={q}
+          onChange={(e) => setQ(e.currentTarget.value)}
+          leftSection={<Search size={16} />}
+        />
+      </div>
+      {!data && (
+        <Stack align="center" py="xl">
+          {error ? <Button onClick={() => setRefresh((v) => v + 1)}>重新加载</Button> : <PageLoading compact />}
+        </Stack>
+      )}
+      {data && !filtered.length && <EmptyList>没有匹配的内容</EmptyList>}
+      <div>
+        {filtered.map((n) => {
+          const action = !n.folder || can('rename') || can('archive') || (can('publish') && n.mine);
+          return (
+            <div key={n.id} className={styles.row}>
+              <Group wrap="nowrap" gap="sm">
+                <ItemIcon folder={n.folder} board={n.board} />
+                <div className={styles.details}>
+                  <Group gap={6} wrap="nowrap">
+                    {n.organization === 'pinned' && (
+                      <Pin size={14} aria-label="已置顶" className={styles.pin} />
+                    )}
                     {n.folder ? (
                       <Text fw={600} truncate>
                         {n.name}
@@ -190,9 +177,11 @@ export default function LibraryPage() {
                     ) : (
                       <Text
                         component="a"
-                        onClick={event => {
+                        className={styles.link}
+                        onClick={(event) => {
                           const url = event.currentTarget.href;
-                          documentClick(event, url, () => location.assign(url));
+                          const { pathname, search, hash } = event.currentTarget;
+                          documentClick(event, url, () => navigate(pathname + search + hash));
                         }}
                         href={'/' + (n.spaceId ? '?space=' + encodeURIComponent(n.spaceId) : '') + '#' + n.id}
                         fw={600}
@@ -201,115 +190,124 @@ export default function LibraryPage() {
                         {n.name}
                       </Text>
                     )}
-                    {n.title && n.title !== n.name && (
-                      <Text size="sm" c="dimmed" truncate>
-                        {n.title}
-                      </Text>
-                    )}
-                  </div>
-                  <Stack gap={4} align="end">
-                    <Badge variant="light" color={n.published ? 'teal' : 'gray'}>
-                      {n.published ? '已发布' : '草稿'}
-                    </Badge>
-                    <Text size="xs" c="dimmed">
-                      {!n.visible ? '仅自己' : n.published ? '按授权可见' : '未开放'}
+                  </Group>
+                  <Text size="xs" c="dimmed" truncate title={path(n)}>
+                    {path(n)}
+                  </Text>
+                  {n.title && n.title !== n.name && (
+                    <Text size="sm" c="dimmed" truncate>
+                      {n.title}
                     </Text>
-                  </Stack>
-                  {action && (
-                    <Menu position="bottom-end" width={190} shadow="sm">
-                      <Menu.Target>
-                        <ActionIcon
-                          variant="subtle"
-                          color="gray"
-                          aria-label={'管理 · ' + n.name}
-                          disabled={pending}
-                        >
-                          <Ellipsis size={17} />
-                        </ActionIcon>
-                      </Menu.Target>
-                      <Menu.Dropdown>
-                        {!n.folder && <ArticleMenu item={n} refresh={() => setRefresh(v => v + 1)} />}
-                        {!n.received && can('rename') && (
-                          <Menu.Item
-                            onClick={() => {
-                              setName(n.name);
-                              setDialog({ item: n, op: 'rename' });
-                            }}
-                          >
-                            重命名
-                          </Menu.Item>
-                        )}
-                        {n.mine && can('publish') && (
-                          <>
-                            <Menu.Item onClick={() => n.published ? change(n, 'publish') : setPublishing(n)}>
-                              {n.published ? '撤回为草稿' : '发布'}
-                            </Menu.Item>
-                            <Menu.Item onClick={() => change(n, 'visibility')}>
-                              {n.visible ? '仅自己可见' : '按授权可见'}
-                            </Menu.Item>
-                          </>
-                        )}
-                        {!n.received && can('archive') && (
-                          <Menu.Item color="red" onClick={() => setDialog({ item: n, op: 'archive' })}>
-                            移入回收站
-                          </Menu.Item>
-                        )}
-                      </Menu.Dropdown>
-                    </Menu>
                   )}
-                </Group>
-              </Paper>
-            );
-          })}
-        </Stack>
-        <Text c="dimmed" size="xs">
-          置顶和归档仅影响自己的列表。归档会取消置顶，文章仍可通过原链接访问。发布目录不会发布其中的草稿。
-        </Text>
-        {publishing && (
-          <PublishConfirm name={publishing.name} visible={publishing.visible} folder={publishing.folder}
-            busy={pending} cancel={() => setPublishing(undefined)} confirm={() => change(publishing, 'publish')} />
-        )}
-        <Modal
-          opened={!!dialog}
-          centered
-          onClose={() => {
-            setDialog(undefined);
-            setError(false);
-          }}
-          title={dialog?.op === 'archive' ? '移入回收站' : '重命名'}
-        >
-          {dialog && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void change(dialog.item, dialog.op);
-              }}
-            >
-              <Stack>
-                {dialog.op === 'archive' ? (
-                  <Text>确认移除「{dialog.item.name}」？下级内容会保留。</Text>
-                ) : (
-                  <TextInput
-                    data-autofocus
-                    label="名称"
-                    maxLength={200}
-                    value={name}
-                    onChange={(e) => setName(e.currentTarget.value)}
-                  />
+                </div>
+                <Stack gap={4} align="end" miw={68}>
+                  <Badge variant="light" color={n.published ? 'teal' : 'gray'}>
+                    {n.published ? '已发布' : '草稿'}
+                  </Badge>
+                  <Text size="xs" c="dimmed">
+                    {!n.visible ? '仅自己' : n.published ? '按授权可见' : '未开放'}
+                  </Text>
+                </Stack>
+                {action && (
+                  <Menu position="bottom-end" width={190} shadow="sm">
+                    <Menu.Target>
+                      <ActionIcon
+                        variant="subtle"
+                        color="gray"
+                        aria-label={'管理 · ' + n.name}
+                        disabled={pending}
+                      >
+                        <Ellipsis size={17} />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {!n.folder && <ArticleMenu item={n} refresh={() => setRefresh((v) => v + 1)} />}
+                      {!n.received && can('rename') && (
+                        <Menu.Item
+                          onClick={() => {
+                            setName(n.name);
+                            setDialog({ item: n, op: 'rename' });
+                          }}
+                        >
+                          重命名
+                        </Menu.Item>
+                      )}
+                      {n.mine && can('publish') && (
+                        <>
+                          <Menu.Item onClick={() => (n.published ? change(n, 'publish') : setPublishing(n))}>
+                            {n.published ? '撤回为草稿' : '发布'}
+                          </Menu.Item>
+                          <Menu.Item onClick={() => change(n, 'visibility')}>
+                            {n.visible ? '仅自己可见' : '按授权可见'}
+                          </Menu.Item>
+                        </>
+                      )}
+                      {!n.received && can('archive') && (
+                        <Menu.Item color="red" onClick={() => setDialog({ item: n, op: 'archive' })}>
+                          移入回收站
+                        </Menu.Item>
+                      )}
+                    </Menu.Dropdown>
+                  </Menu>
                 )}
-                <Button
-                  type="submit"
-                  color={dialog.op === 'archive' ? 'red' : 'blue'}
-                  disabled={dialog.op === 'rename' && !name.trim()}
-                  loading={pending}
-                >
-                  {dialog.op === 'archive' ? '确认删除' : '保存'}
-                </Button>
-              </Stack>
-            </form>
-          )}
-        </Modal>
-      </Stack>
-    </Container>
+              </Group>
+            </div>
+          );
+        })}
+      </div>
+      <Text className={styles.footer} c="dimmed" size="xs">
+        置顶和归档仅影响自己的列表。归档会取消置顶，文章仍可通过原链接访问。发布目录不会发布其中的草稿。
+      </Text>
+      {publishing && (
+        <PublishConfirm
+          name={publishing.name}
+          visible={publishing.visible}
+          folder={publishing.folder}
+          busy={pending}
+          cancel={() => setPublishing(undefined)}
+          confirm={() => change(publishing, 'publish')}
+        />
+      )}
+      <Modal
+        opened={!!dialog}
+        centered
+        onClose={() => {
+          setDialog(undefined);
+          setError(false);
+        }}
+        title={dialog?.op === 'archive' ? '移入回收站' : '重命名'}
+      >
+        {dialog && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void change(dialog.item, dialog.op);
+            }}
+          >
+            <Stack>
+              {dialog.op === 'archive' ? (
+                <Text>确认移除「{dialog.item.name}」？下级内容会保留。</Text>
+              ) : (
+                <TextInput
+                  data-autofocus
+                  label="名称"
+                  maxLength={200}
+                  value={name}
+                  onChange={(e) => setName(e.currentTarget.value)}
+                />
+              )}
+              <Button
+                type="submit"
+                color={dialog.op === 'archive' ? 'red' : 'blue'}
+                disabled={dialog.op === 'rename' && !name.trim()}
+                loading={pending}
+              >
+                {dialog.op === 'archive' ? '确认删除' : '保存'}
+              </Button>
+            </Stack>
+          </form>
+        )}
+      </Modal>
+    </CollectionPage>
   );
 }

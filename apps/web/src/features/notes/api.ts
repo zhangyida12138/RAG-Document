@@ -23,12 +23,15 @@ type NoteResponse = {
   note: NoteRecord;
 };
 
-export const spaceId = new URLSearchParams(location.search).get('space');
-const listPath = spaceId ? '/api/notes?space=' + encodeURIComponent(spaceId) : '/api/notes';
+export const currentSpaceId = () => new URLSearchParams(location.search).get('space');
+function spacePath(path: string) {
+  const spaceId = currentSpaceId();
+  return spaceId ? path + '?space=' + encodeURIComponent(spaceId) : path;
+}
 
 /** GET /api/notes：本人未归档文档，服务端按 parentId + sortOrder 返回树顺序。 */
 export async function listNotes(): Promise<NoteSummary[]> {
-  const body = await requestJson<NotesListResponse>(listPath, { method: 'GET' });
+  const body = await requestJson<NotesListResponse>(spacePath('/api/notes'), { method: 'GET' });
   return body.notes;
 }
 
@@ -59,7 +62,7 @@ export async function createNote(
   imported = false,
 ): Promise<NoteRecord> {
   const body = await postJson<NoteResponse>(
-    listPath + (imported ? (spaceId ? '&' : '?') + 'import=1' : ''),
+    spacePath('/api/notes') + (imported ? (currentSpaceId() ? '&' : '?') + 'import=1' : ''),
     input,
   );
   return body.note;
@@ -121,5 +124,5 @@ export function changeNode(input: {
   parentId?: string | null;
   index?: number;
 }) {
-  return postJson('/api/nodes' + (spaceId ? '?space=' + encodeURIComponent(spaceId) : ''), input);
+  return postJson(spacePath('/api/nodes'), input);
 }

@@ -1,0 +1,38 @@
+html { background: light-dark(#f4f3ef, #101114); }
+body { margin: 0; }
+.page-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 100dvh;
+  color: var(--app-muted, light-dark(#696962, #b4b7c0));
+  font: 14px/1.5 system-ui, sans-serif;
+}
+.page-loading::before {
+  content: '';
+  width: 82px;
+  height: 74px;
+  background: url('/reading.svg') center / contain no-repeat;
+}
+.page-loading.compact { min-height: 210px; animation: loading-in 180ms ease-out both; }
+.page-loading.compact::before { width: 62px; height: 56px; }
+@keyframes loading-in { from { opacity: 0; } }
+.route-progress {
+  position: fixed;
+  z-index: 500;
+  inset: 0 0 auto;
+  height: 3px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, var(--mantine-color-brand-4), var(--mantine-color-brand-6), transparent);
+  animation: route-progress 540ms ease-out both;
+}
+@keyframes route-progress {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .page-loading.compact { animation: none; }
+  .route-progress { display: none; }
+}

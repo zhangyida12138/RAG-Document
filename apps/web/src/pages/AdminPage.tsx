@@ -1,3 +1,6 @@
+import { PageLoading } from '../components/PageLoading.tsx';
+import { CollectionPage, EmptyList, ItemIcon } from './CollectionPage.tsx';
+import styles from './CollectionPage.module.css';
 import { message } from '../components/message.tsx';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
@@ -6,21 +9,18 @@ import {
   Button,
   Center,
   Checkbox,
-  Container,
   Divider,
   Group,
-  Loader,
   Modal,
-  Paper,
+  Avatar,
   SimpleGrid,
   Stack,
   Switch,
   Tabs,
   Text,
   TextInput,
-  Title,
 } from '@mantine/core';
-import { ArrowLeft, Users, Files, ShieldCheck } from 'lucide-react';
+import { Search, Users, Files, ShieldCheck } from 'lucide-react';
 import { permissionLabels, type ManagedUser, type ManagedArticle, type Permission } from '@ragdoc/contracts';
 import { ApiError, requestJson, postJson } from '../api/http.ts';
 
@@ -93,19 +93,14 @@ export default function AdminPage() {
   if (!loaded)
     return (
       <Center h="100dvh">
-        {error ? <Button onClick={() => reload((v) => v + 1)}>重新加载</Button> : <Loader />}
+        {error ? <Button onClick={() => reload((v) => v + 1)}>重新加载</Button> : <PageLoading />}
       </Center>
     );
   return (
-    <Container size="md" py="xl">
-      <Stack gap="lg">
-        <Group justify="space-between">
-          <Title order={2}>管理中心</Title>
-          <Button component="a" href="/" leftSection={<ArrowLeft size={15} />} color="gray" variant="subtle">
-            返回工作区
-          </Button>
-        </Group>
+    <CollectionPage section="admin">
+      <div className={styles.toolbar}>
         <Tabs
+          variant="pills"
           value={tab}
           onChange={(v) => {
             setTab(v ?? 'accounts');
@@ -123,6 +118,8 @@ export default function AdminPage() {
           </Tabs.List>
         </Tabs>
         <TextInput
+          className={styles.search}
+          leftSection={<Search size={16} />}
           aria-label="搜索"
           placeholder={tab === 'articles' ? '搜索名称、标题或作者邮箱' : '搜索姓名或邮箱'}
           value={search}
@@ -131,129 +128,115 @@ export default function AdminPage() {
             setPage(0);
           }}
         />
-        <Paper withBorder radius="lg" px="lg" style={{ overflowWrap: 'anywhere' }}>
-          {busy ? (
-            <Center py="xl">
-              <Loader size="sm" />
-            </Center>
-          ) : (
-            <>
-              {tab === 'accounts' &&
-                data?.accounts?.map((u) => (
-                  <Group
-                    key={u.id}
-                    justify="space-between"
-                    py="md"
-                    style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
+      </div>
+      <div>
+        {busy ? (
+          <Center py="xl">
+            <PageLoading compact />
+          </Center>
+        ) : (
+          <>
+            {tab === 'accounts' &&
+              data?.accounts?.map((u) => (
+                <Group key={u.id} className={styles.row} gap="sm">
+                  <Avatar color={u.admin ? 'brand' : 'gray'} radius="xl">
+                    {Array.from(u.name)[0]}
+                  </Avatar>
+                  <div className={styles.details}>
+                    <Group gap={8}>
+                      <Text fw={600}>{u.name}</Text>
+                      <Badge variant="light" color={u.admin ? 'brand' : 'gray'}>
+                        {u.admin ? '管理员' : '普通用户'}
+                      </Badge>
+                      {u.status === 'disabled' && <Badge color="red">已停用</Badge>}
+                    </Group>
+                    <Text size="sm" c="dimmed">
+                      {u.email}
+                      {u.denied.length ? ' · 已限制 ' + u.denied.length + ' 项' : ''}
+                    </Text>
+                  </div>
+                  {!u.protected && (
+                    <Group gap="xs" className={styles.accountActions}>
+                      <Button
+                        variant="light"
+                        size="xs"
+                        leftSection={<ShieldCheck size={14} />}
+                        onClick={() => {
+                          setError(false);
+                          setTarget(u);
+                        }}
+                      >
+                        管理权限
+                      </Button>
+                      <Button
+                        variant="subtle"
+                        size="xs"
+                        className={u.status === 'active' ? styles.danger : undefined}
+                        color={u.status === 'active' ? 'red' : 'blue'}
+                        disabled={saving}
+                        onClick={() =>
+                          change(
+                            {
+                              op: 'status',
+                              id: u.id,
+                              status: u.status === 'active' ? 'disabled' : 'active',
+                            },
+                            u.status === 'active' ? '停用 ' + u.email + ' 并撤销其全部会话？' : undefined,
+                          )
+                        }
+                      >
+                        {u.status === 'active' ? '停用' : '启用'}
+                      </Button>
+                    </Group>
+                  )}
+                </Group>
+              ))}
+            {tab === 'articles' &&
+              data?.articles?.map((n) => (
+                <Group key={n.id} className={styles.row} gap="sm">
+                  <ItemIcon board={n.board} />
+                  <div className={styles.details}>
+                    <Group gap={8}>
+                      <Text fw={600}>{n.name}</Text>
+                      <Badge variant="light" color="gray">
+                        {n.board ? '画板' : '文档'}
+                      </Badge>
+                      {n.archived && <Badge color="orange">已归档</Badge>}
+                    </Group>
+                    <Text size="sm" c="dimmed">
+                      {n.title !== n.name ? n.title + ' · ' : ''}
+                      {n.email}
+                    </Text>
+                  </div>
+                  <Button
+                    size="xs"
+                    variant="light"
+                    color={n.archived ? 'blue' : 'red'}
+                    disabled={saving}
+                    onClick={() =>
+                      change(
+                        { op: n.archived ? 'restore' : 'archive', id: n.id },
+                        (n.archived ? '恢复' : '归档') + '「' + n.name + '」？',
+                      )
+                    }
                   >
-                    <div>
-                      <Group gap={8}>
-                        <Text fw={600}>{u.name}</Text>
-                        <Badge variant="light" color={u.admin ? 'blue' : 'gray'}>
-                          {u.admin ? '管理员' : '普通用户'}
-                        </Badge>
-                        {u.status === 'disabled' && <Badge color="red">已停用</Badge>}
-                      </Group>
-                      <Text size="sm" c="dimmed">
-                        {u.email}
-                        {u.denied.length ? ' · 已限制 ' + u.denied.length + ' 项' : ''}
-                      </Text>
-                    </div>
-                    {!u.protected && (
-                      <Group gap="xs">
-                        <Button
-                          variant="light"
-                          size="xs"
-                          leftSection={<ShieldCheck size={14} />}
-                          onClick={() => {
-                            setError(false);
-                            setTarget(u);
-                          }}
-                        >
-                          管理权限
-                        </Button>
-                        <Button
-                          variant="subtle"
-                          size="xs"
-                          color={u.status === 'active' ? 'red' : 'blue'}
-                          disabled={saving}
-                          onClick={() =>
-                            change(
-                              {
-                                op: 'status',
-                                id: u.id,
-                                status: u.status === 'active' ? 'disabled' : 'active',
-                              },
-                              u.status === 'active' ? '停用 ' + u.email + ' 并撤销其全部会话？' : undefined,
-                            )
-                          }
-                        >
-                          {u.status === 'active' ? '停用' : '启用'}
-                        </Button>
-                      </Group>
-                    )}
-                  </Group>
-                ))}
-              {tab === 'articles' &&
-                data?.articles?.map((n) => (
-                  <Group
-                    key={n.id}
-                    justify="space-between"
-                    py="md"
-                    style={{ borderBottom: '1px solid var(--mantine-color-default-border)' }}
-                  >
-                    <div>
-                      <Group gap={8}>
-                        <Text fw={600}>{n.name}</Text>
-                        <Badge variant="light" color="gray">
-                          {n.board ? '画板' : '文档'}
-                        </Badge>
-                        {n.archived && <Badge color="orange">已归档</Badge>}
-                      </Group>
-                      <Text size="sm" c="dimmed">
-                        {n.title !== n.name ? n.title + ' · ' : ''}
-                        {n.email}
-                      </Text>
-                    </div>
-                    <Button
-                      size="xs"
-                      variant="light"
-                      color={n.archived ? 'blue' : 'red'}
-                      disabled={saving}
-                      onClick={() =>
-                        change(
-                          { op: n.archived ? 'restore' : 'archive', id: n.id },
-                          (n.archived ? '恢复' : '归档') + '「' + n.name + '」？',
-                        )
-                      }
-                    >
-                      {n.archived ? '恢复' : '归档'}
-                    </Button>
-                  </Group>
-                ))}
-              {!(data?.accounts?.length || data?.articles?.length) && (
-                <Text c="dimmed" ta="center" py="xl">
-                  暂无匹配记录
-                </Text>
-              )}
-            </>
-          )}
-        </Paper>
-        <Group justify="center">
-          <Button size="xs" variant="default" disabled={busy || !page} onClick={() => setPage(page - 1)}>
-            上一页
-          </Button>
-          <Text size="sm">{page + 1}</Text>
-          <Button
-            size="xs"
-            variant="default"
-            disabled={busy || !data?.more}
-            onClick={() => setPage(page + 1)}
-          >
-            下一页
-          </Button>
-        </Group>
-      </Stack>
+                    {n.archived ? '恢复' : '归档'}
+                  </Button>
+                </Group>
+              ))}
+            {!(data?.accounts?.length || data?.articles?.length) && <EmptyList>暂无匹配记录</EmptyList>}
+          </>
+        )}
+      </div>
+      <Group justify="center" className={styles.footer}>
+        <Button size="xs" variant="default" disabled={busy || !page} onClick={() => setPage(page - 1)}>
+          上一页
+        </Button>
+        <Text size="sm">{page + 1}</Text>
+        <Button size="xs" variant="default" disabled={busy || !data?.more} onClick={() => setPage(page + 1)}>
+          下一页
+        </Button>
+      </Group>
       <Modal
         opened={!!target}
         onClose={() => {
@@ -318,6 +301,6 @@ export default function AdminPage() {
           </Stack>
         )}
       </Modal>
-    </Container>
+    </CollectionPage>
   );
 }

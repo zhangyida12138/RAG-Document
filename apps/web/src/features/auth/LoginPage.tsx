@@ -1,3 +1,4 @@
+import { PageLoading } from '../../components/PageLoading.tsx';
 import { message } from '../../components/message.tsx';
 import { postJson } from '../../api/http.ts';
 import type { AuthResponse } from '@ragdoc/contracts';
@@ -104,7 +105,7 @@ export function LoginPage() {
   // 进入登录页把焦点放到邮箱，键盘用户无需先 Tab 过品牌区
   useEffect(() => {
     emailRef.current?.focus();
-  }, []);
+  }, [state.status]);
 
   // 已登录（含浏览器回退到 /login）直接回目标页
   useEffect(() => {
@@ -154,6 +155,7 @@ export function LoginPage() {
     }
   }
 
+  if (state.status !== 'anonymous') return <PageLoading />;
   return (
     <main className={classes.page}>
       <div className={classes.aura} aria-hidden="true" />

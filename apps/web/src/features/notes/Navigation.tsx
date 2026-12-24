@@ -4,19 +4,20 @@ import { ActionIcon, Button, Group, Menu, Text } from '@mantine/core';
 import { Clock3, Star, FileText, PanelRight, PenTool, X, Plus } from 'lucide-react';
 import type { UseDocumentResult } from './useDocument.ts';
 import { useCan } from './permissions.ts';
-import { spaceId } from './api.ts';
+import { currentSpaceId } from './api.ts';
 import { useSession } from '../auth/session.tsx';
 import ui from './WorkspaceTools.module.css';
 import { message } from '../../components/message.tsx';
 import { settleChanges } from './live.ts';
+import { useFavorites } from './useFavorites.ts';
 
 export const embedded = window.parent !== window && new URLSearchParams(location.search).has('pane');
 declare global { interface Window { flushPane?: () => Promise<boolean> } }
 export function useNavigation(doc: UseDocumentResult) {
   const { state } = useSession();
-  const prefix = 'ragdoc.' + (state.status==='authenticated'? state.user.id : '') + '.' + spaceId;
+  const prefix = 'ragdoc.' + (state.status==='authenticated'? state.user.id : '') + '.' + currentSpaceId();
   const [recent, setRecent] = useLocalStorage<string[]>({key:prefix+'.recent',defaultValue:[]});
-  const [stars, setStars] = useLocalStorage<string[]>({key:prefix+'.stars',defaultValue:[]});
+  const favorites = useFavorites(prefix + '.stars', doc.activeId);
   const [tabs,setTabs] = useState<string[]>([]);
   const [split,setSplit] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
@@ -46,15 +47,12 @@ export function useNavigation(doc: UseDocumentResult) {
   }
   const docs=doc.notes.filter(n=>!n.folder).map(n=>({...n, name: !n.name || n.name.startsWith('无标题') ? (n.id===id?doc.draft?.title:n.title) || n.name : n.name}));
   const byId=(key:string)=>docs.find(n=>n.id===key);
-  function toggleStar(){
-    if(id) setStars(prev=>prev.includes(id)?prev.filter(k=>k!==id):[id,...prev]);
-  }
   function close(key:string){
     const rest=tabs.filter(n=>n!==key && byId(n));
     if(key!==id) setTabs(rest);
     else if(rest.length) {closing.current=key;void Promise.resolve(doc.selectNote(rest.at(-1)!)).then(()=>{if(closing.current===key && location.hash==='#'+key)closing.current=''});}
   }
-  return {recent,stars,tabs,id,split,frame,flush,toggleStar,close,byId,docs,
+  return {recent,...favorites,tabs,id,split,frame,flush,close,byId,docs,
     async openSplit(key:string){if(await flush()) setSplit(key)}};
 }
 type Nav = ReturnType<typeof useNavigation>;
@@ -68,7 +66,10 @@ export function QuickLinks({nav,doc,create,go}: {nav:Nav;doc:UseDocumentResult;c
     </Group>}
     {([['最近浏览',Clock3,nav.recent],['我的收藏',Star,nav.stars]] as const).map(([label,Icon,list])=>{
       const items=list.flatMap(k=>nav.byId(k)??[]);
-      return <div key={label}><button className={ui.nav} aria-expanded={section===label} onClick={()=>show(section===label?'':label)}>
+      return <div key={label}><button className={ui.nav} aria-expanded={section===label} onClick={()=>{
+        if (label === '我的收藏' && section !== label) nav.refreshStars();
+        show(section===label?'':label);
+      }}>
         <Icon size={16}/>{label}<kbd>{items.length || ''}</kbd></button>
         {section===label && <div className={ui.links}>{items.map(n=><button className={ui.nav} key={n.id} onClick={()=>{doc.selectNote(n.id);go()}}>
           <FileText size={14}/><span>{n.name||n.title}</span></button>)}

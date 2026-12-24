@@ -199,6 +199,7 @@ export default function BlockEditor({ noteId, people, startBody, initial, onChan
   const [preview,setPreview]=useState<HTMLImageElement>();
   const [mobileLink,setMobileLink]=useState<string>();
   const host = useRef<HTMLDivElement>(null);
+  const blankStart = useRef<{ x: number; y: number } | null>(null);
   const boards = useCan()('board');
   const [picking, setPicking] = useState(false);
   const openReference = useCallback(() => setPicking(true), []);
@@ -391,8 +392,27 @@ export default function BlockEditor({ noteId, people, startBody, initial, onChan
         </Group>
       )}
       {preview && <ImageViewer image={preview} close={()=>setPreview(undefined)}/>}
-      <div ref={host} className={styles.blockHost} onClick={e=>{
+      <div ref={host} className={styles.blockHost} onPointerDown={e => {
+        blankStart.current = e.button === 0 && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+          ? { x: e.clientX, y: e.clientY } : null;
+      }} onClick={e=>{
         if(e.target instanceof HTMLImageElement && e.target.closest('.tiptap') && !e.target.closest('a'))setPreview(e.target);
+        const start = blankStart.current;
+        blankStart.current = null;
+        if (!start || readOnly || !editor.isEditable || editor.isDestroyed || e.defaultPrevented ||
+            Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) return;
+        const { view, state } = editor;
+        const root = view.dom;
+        if (view.composing || (e.target !== root && e.target !== root.parentElement && e.target !== host.current)) return;
+        const last = state.doc.lastChild;
+        if (!last) return;
+        const element = view.nodeDOM(state.doc.content.size - last.nodeSize);
+        if (!(element instanceof HTMLElement) || e.clientY < element.getBoundingClientRect().bottom) return;
+        const tr = state.tr;
+        if (last.type.name !== 'paragraph' || last.content.size)
+          tr.insert(state.doc.content.size, state.schema.nodes.paragraph!.create());
+        view.dispatch(tr.setSelection(TextSelection.create(tr.doc, tr.doc.content.size - 1)).setStoredMarks([]).scrollIntoView());
+        view.focus();
       }}>
         <EditorContent editor={editor} className={styles.body} />
         <DocumentOutline editor={editor} />

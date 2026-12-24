@@ -1,3 +1,4 @@
+import { PageLoading } from '../../components/PageLoading.tsx';
 import { pendingTitle } from './useDocument.ts';
 import { PageStyle } from './WritingTools.tsx';
 import { useWritingPreferences } from './preferences.ts';
@@ -6,7 +7,7 @@ import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import { ErrorMessage } from '../../components/message.tsx';
 import { Readers } from './Readers.tsx';
 import { useCan } from './permissions.ts';
-import { spaceId } from './api.ts';
+import { currentSpaceId } from './api.ts';
 import { useLive, settleChanges } from './live.ts';
 import { lazy, Suspense, useEffect, useRef } from 'react';
 
@@ -118,7 +119,7 @@ export function EditorPane({
         <div className={classes.editorInner}>
           <Skeleton height={34} width="45%" radius="sm" />
           <Skeleton height={18} width="30%" radius="sm" />
-          <Skeleton height={240} radius="md" />
+          <PageLoading compact />
         </div>
       </section>
     );
@@ -225,7 +226,7 @@ export function EditorPane({
             readOnly={
               !can('edit') ||
               live.blocked ||
-              (!!draft.liveId && draft.role !== 'owner' && !(spaceId && draft.role === 'editor'))
+              (!!draft.liveId && draft.role !== 'owner' && !(currentSpaceId() && draft.role === 'editor'))
             }
             onKeyDown={(e) => {
               if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
@@ -247,7 +248,7 @@ export function EditorPane({
 
           <ErrorMessage text={saveStatus === "error" ? (saveError || "保存失败") + " 内容仍保留在编辑区。" : null} />
 
-          <Suspense fallback={<Skeleton height={200} />}>
+          <Suspense fallback={<PageLoading compact />}>
             {live.blocked ? (
               <Stack align="flex-start">
                 <ErrorMessage text={live.status} />
@@ -257,7 +258,7 @@ export function EditorPane({
                 </Group>
               </Stack>
             ) : draft.liveId && !live.room ? (
-              <Skeleton height={240} />
+              <PageLoading compact />
             ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (
               <MarkdownPage noteId={noteId} doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
                 readOnly={!!readOnly || !can('edit') || live.room?.role === 'reader'}

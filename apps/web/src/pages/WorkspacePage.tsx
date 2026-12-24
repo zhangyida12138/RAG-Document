@@ -1,16 +1,17 @@
+import { PageLoading } from '../components/PageLoading.tsx';
 import { message, ErrorMessage } from '../components/message.tsx';
 import { Publish } from '../features/notes/Publish.tsx';
 import { Modal } from '@mantine/core';
 import { Permissions, useCan } from '../features/notes/permissions.ts';
 import type { AccessPolicy, Permission } from '@ragdoc/contracts';
-import { Center, Loader, Button } from '@mantine/core';
+import { Center, Button } from '@mantine/core';
 import { QuickLinks, useNavigation, TabsBar, SplitControl, SecondPane, embedded } from '../features/notes/Navigation.tsx';
 import { UndoArchive } from '../features/notes/UndoArchive.tsx';
 import ui from '../features/notes/WorkspaceTools.module.css';
 import { PanelLeft, Star, Maximize2, Minimize2, Ellipsis, Trash2 } from 'lucide-react';
 import { settleChanges } from '../features/notes/live.ts';
 import type { Space } from '../features/notes/Spaces.tsx';
-import { spaceId } from '../features/notes/api.ts';
+import { currentSpaceId } from '../features/notes/api.ts';
 import { ApiError, requestJson } from '../api/http.ts';
 import { Actions } from '../features/notes/Actions.tsx';
 import { useState, useEffect } from 'react';
@@ -74,7 +75,7 @@ export function WorkspacePage() {
   if (!state)
     return (
       <Center h="100dvh">
-        {failed ? <Button onClick={() => location.reload()}>重新加载工作区</Button> : <Loader />}
+        {failed ? <Button onClick={() => location.reload()}>重新加载工作区</Button> : <PageLoading />}
       </Center>
     );
   const can = (key: Permission) => !state.denied.includes(key);
@@ -105,6 +106,8 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
   const [focus,setFocus]=useState(false);
   const [sheet,setSheet]=useState(false);
   const active=nav.byId(doc.activeId??'');
+  const starred = !!active && nav.stars.includes(active.id);
+  const starLabel = nav.starFailed ? '重试加载收藏' : starred ? '取消收藏' : '收藏文档';
   useEffect(()=>{
     function key(e:KeyboardEvent){
       if(e.isComposing || e.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"], [role="listbox"]')) return;
@@ -121,6 +124,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
     channel.onmessage = () => doc.reloadList();
     return () => channel.close();
   }, [doc.reloadList, can]);
+  const spaceId = currentSpaceId();
   const readOnly =
     !can('read') || (!!spaceId && !spaces.some((s) => s.id === spaceId && s.role !== 'reader'));
 
@@ -219,6 +223,13 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
               {!isMobile && ancestors.map(n=><button key={n.id} disabled={n.folder} onClick={()=>doc.selectNote(n.id)}>{n.name||n.title}　/</button>)}
               <Text size="sm" fw={550} truncate>{doc.draft?.title || active?.name || '工作区'}</Text>
             </div>
+            {active && !focus && (
+              <button type="button" className={classes.favorite} title={starLabel}
+                aria-label={starLabel} aria-pressed={starred} disabled={nav.starBusy} onClick={nav.toggleStar}>
+                <Star size={17} fill={starred ? 'currentColor' : 'none'} />
+                <span>{nav.starFailed ? '重试' : starred ? '已收藏' : '收藏'}</span>
+              </button>
+            )}
             <div id="save-feedback" className={classes.feedback}/>
             <div style={{flex:1}}/>
             <div id="readers" hidden={focus}/>
@@ -228,8 +239,6 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
             <div className={classes.controls} data-sheet={sheet || undefined} hidden={focus} onClick={e=>{
               if(isMobile && (e.target as HTMLElement).closest('button') && !(e.target as HTMLElement).closest('[aria-haspopup]')) setSheet(false);
             }}>
-              {active && <ActionIcon variant="subtle" color="gray" aria-label={nav.stars.includes(active.id)?'取消收藏':'收藏文档'}
-                title="收藏文档" onClick={nav.toggleStar}><Star size={17} fill={nav.stars.includes(active.id)?'currentColor':'none'}/></ActionIcon>}
               <div id="comments"/><div id="edit-history"/>
               {!embedded && <SplitControl nav={nav}/>}
               <ActionIcon variant="subtle" color="gray" title="专注模式" aria-label="专注模式" onClick={()=>setFocus(true)}><Maximize2 size={16}/></ActionIcon>
@@ -279,7 +288,7 @@ function Workspace({ spaces, admin }: { spaces: Space[]; admin: boolean }) {
                 readOnly={readOnly}
                 ancestors={ancestors}
                 onNavigate={doc.selectNote}
-                activeStatus={doc.activeStatus}
+                activeStatus={!doc.activeId && doc.listStatus === 'loading' ? 'loading' : doc.activeStatus}
                 draft={doc.draft}
                 activeError={doc.activeError}
                 saveStatus={doc.saveStatus}

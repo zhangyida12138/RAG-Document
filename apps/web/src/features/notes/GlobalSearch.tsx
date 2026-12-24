@@ -4,7 +4,7 @@ import { spotlight, Spotlight, type SpotlightActionData } from '@mantine/spotlig
 import type { SearchHit } from '@ragdoc/contracts';
 import { postJson } from '../../api/http.ts';
 import { message } from '../../components/message.tsx';
-import { spaceId } from './api.ts';
+import { currentSpaceId } from './api.ts';
 import { useDocumentClick } from './useDocumentClick.ts';
 import { openFind } from './findCommands.ts';
 import { settleChanges } from './live.ts';
@@ -41,7 +41,7 @@ export function GlobalSearch({ doc, defaults }: { doc: UseDocumentResult; defaul
 
   async function select(hit: SearchHit) {
     spotlight.close();
-    const crossSpace = (hit.spaceId ?? null) !== spaceId;
+    const crossSpace = (hit.spaceId ?? null) !== currentSpaceId();
     if (crossSpace && (!(await doc.saveNow()) || !(await settleChanges()))) {
       message.error('当前文档尚未保存，请稍后再试');
       return;
