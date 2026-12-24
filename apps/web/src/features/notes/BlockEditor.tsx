@@ -51,6 +51,7 @@ import Collaboration from '@tiptap/extension-collaboration';
 import type { Doc } from 'yjs';
 import { Markdown } from '@tiptap/markdown';
 import { useCallback, useRef, useEffect, useState, useImperativeHandle, type Ref } from 'react';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { Plugin, AllSelection, NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { Button, Group } from '@mantine/core';
 import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react';
@@ -179,6 +180,8 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
   );
 }
 
+const emptyHint = '输入文字或者“/”打开命令面板';
+
 type Props = {
   noteId: string;
   startBody: Ref<() => void>;
@@ -241,6 +244,14 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         onChange({ content: () => encode(snapshot) });
       },
       editorProps: {
+        decorations({ doc }) {
+          const first = doc.firstChild;
+          if (readOnly || doc.childCount !== 1 || first?.type.name !== 'paragraph' || first.content.size)
+            return null;
+          return DecorationSet.create(doc, [
+            Decoration.node(0, first.nodeSize, { 'data-placeholder': emptyHint }),
+          ]);
+        },
         handleKeyDown: blockKeys,
         transformCopied: copyBlocks,
         handlePaste: (view, event, slice) => {
@@ -254,7 +265,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
           }
           return pasteBlocks(view, event, slice);
         },
-        attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文' },
+        attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': '文档正文', ...(!readOnly && { 'aria-placeholder': emptyHint }) },
       },
     },
     [readOnly, doc, boards, noteId, progress],
@@ -330,6 +341,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
       {!readOnly && (
         <BubbleMenu
           editor={editor}
+          updateDelay={60}
           className={styles.bubbleHost}
           shouldShow={({ state, editor }) =>
             editor.isFocused &&
@@ -345,7 +357,7 @@ export default function BlockEditor({ noteId, startBody, initial, onChange, doc,
         </BubbleMenu>
       )}
       {!readOnly && (
-        <Group gap="xs" mb={4}>
+        <Group gap="xs" className={styles.mediaRow}>
           <input type="file" hidden multiple ref={fileInput} aria-label="选择本地媒体"
             onChange={event => {
               const files = Array.from(event.currentTarget.files ?? []);

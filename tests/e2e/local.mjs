@@ -76,11 +76,15 @@ try {
   await button(a, '新建').first().click();
   await body(a).waitFor();
   await a.getByLabel('文档标题').fill('团队周记');
+  const firstLineHint = () =>
+    body(a).locator('> p').first().evaluate((line) => getComputedStyle(line, '::before').content);
+  assert.match(await firstLineHint(), /输入文字或者“\/”打开命令面板/);
   const id = new URL(a.url()).hash.slice(1);
   assert(id);
   await body(a).click();
   await a.keyboard.type('/');
   await a.getByRole('listbox', { name: '块命令' }).waitFor();
+  assert.equal(await firstLineHint(), 'none');
   const commands = a.getByRole('listbox', { name: '块命令' });
   await commands.getByRole('option', { name: /正文/ }).waitFor();
   const available = await commands.getByRole('option').count();

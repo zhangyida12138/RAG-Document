@@ -6,9 +6,9 @@
   max-height: 55dvh;
   overflow-y: auto;
   border: 1px solid var(--app-surface-border);
-  box-shadow: 0 6px 24px #10182820;
-  padding: 5px;
-  background: var(--app-bg);
+  box-shadow: 0 4px 18px #10182814, 0 1px 3px #1018280d;
+  padding: 6px;
+  background: var(--app-surface);
   border-radius: var(--app-radius-md);
 }
 .formatBar .tools {
@@ -20,6 +20,15 @@
 .tools button {
   flex-shrink: 0;
   color: var(--app-muted);
+}
+.tools button:hover {
+  color: var(--app-fg);
+  background: var(--app-bg);
+}
+.mediaRow {
+  margin-block: 4px 12px;
+  color: var(--app-muted);
+  font-size: 13px;
 }
 .tools button[aria-pressed='true'] {
   color: #0068d9;
@@ -37,16 +46,19 @@
   outline: none;
   box-shadow: none;
   min-height: max(280px, 55dvh);
-  line-height: 1.8;
+  line-height: 1.65;
+  color: var(--app-fg);
+  caret-color: var(--mantine-primary-color-filled);
   overflow-wrap: anywhere;
 }
 .body p {
-  margin: 0.35em 0;
+  margin: 0.45em 0;
 }
 .body h1, .body h2, .body h3 {
   font-weight: 650;
   line-height: 1.35;
-  margin: 0.7em 0 0.35em;
+  margin: 1em 0 0.4em;
+  letter-spacing: -0.02em;
 }
 .body h1 {
   font-size: 1.8em;
@@ -68,8 +80,9 @@
 .body hr:hover {
   background-image: linear-gradient(var(--app-muted), var(--app-muted));
 }
-.body :global(.tiptap) > p:only-child:has(> br:only-child)::before {
-  content: '输入 /';
+.body :global(.tiptap) > p[data-placeholder]::before {
+  content: attr(data-placeholder);
+  user-select: none;
   color: var(--app-muted);
   pointer-events: none;
   float: left;
@@ -104,7 +117,7 @@
   z-index: 250;
 }
 .menu {
-  width: min(264px, calc(100vw - 16px), var(--slash-width, 100vw));
+  width: min(288px, calc(100vw - 16px), var(--slash-width, 100vw));
   max-height: min(480px, 60dvh, var(--slash-height, 100dvh));
   scrollbar-gutter: stable;
   overflow-y: auto;
@@ -121,19 +134,31 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 12px;
+  padding: 6px 9px;
+  min-height: 40px;
+  font-weight: 500;
   font-size: 14px;
   width: 100%;
   border-radius: 8px;
 }
+.option > svg {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 4px;
+  border: 1px solid var(--app-surface-border);
+  border-radius: 7px;
+  background: var(--app-surface);
+}
 .option small {
+  font: 12px/1.4 ui-monospace, monospace;
   margin-left: auto;
   color: var(--app-muted);
 }
-.option:hover {
+.option.option:hover {
   background: var(--app-bg);
 }
-.option[aria-selected='true'] {
+.option.option[aria-selected='true'] {
   background: var(--mantine-primary-color-light);
   color: var(--mantine-primary-color-light-color);
 }
@@ -192,7 +217,8 @@
 .grip:focus,
 .addBlock:hover,
 .addBlock:focus {
-  background: var(--app-bg);
+  background: color-mix(in srgb, var(--app-fg) 8%, transparent);
+  color: var(--app-fg);
 }
 .grip:active {
   cursor: grabbing;
