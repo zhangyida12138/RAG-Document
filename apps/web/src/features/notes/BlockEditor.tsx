@@ -170,7 +170,7 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
                 chain
                   .insertContent({ type: 'text', text: url, marks: [{ type: 'link', attrs: { href: url } }] })
                   .run();
-              else chain.setLink({ href: url }).run();
+              else chain.unsetMark('plainUrl').setLink({ href: url }).run();
               setUrl(null);
             }}
           >
@@ -185,6 +185,7 @@ function Toolbar({ editor, openReference }: { editor: Editor; openReference: () 
 const emptyHint = '输入文字或者“/”打开命令面板';
 
 type Props = {
+  beforeComments?: React.ReactNode;
   noteId: string;
   startBody: Ref<() => void>;
   people?: string[];
@@ -195,7 +196,8 @@ type Props = {
   onChange: (patch: Partial<DocumentDraft>) => void;
 };
 
-export default function BlockEditor({ noteId, people, startBody, initial, onChange, doc, readOnly, awareness }: Props) {
+export default function BlockEditor({ noteId, people, startBody, initial, onChange, doc, readOnly, awareness, beforeComments }: Props) {
+  const plainPaste = useRef(false);
   const [preview,setPreview]=useState<HTMLImageElement>();
   const [mobileLink,setMobileLink]=useState<string>();
   const host = useRef<HTMLDivElement>(null);
@@ -259,9 +261,14 @@ export default function BlockEditor({ noteId, people, startBody, initial, onChan
           ]);
         },
         handleKeyDown: blockKeys,
+        handleDOMEvents: {
+          keydown: (_, e) => { plainPaste.current = e.shiftKey; },
+          keyup: (_, e) => { plainPaste.current = e.shiftKey; },
+          blur: () => { plainPaste.current = false; },
+        },
         transformCopied: copyBlocks,
         handlePaste: (view, event, slice) => {
-          if (pasteReference(view, event)) return true;
+          if (pasteReference(view, event, plainPaste.current)) return true;
           if (doc && !readOnly) {
             const snapshot = readBoardPayloadFromHtml(event.clipboardData?.getData('text/html') ?? '');
             if (snapshot) {
@@ -383,7 +390,7 @@ export default function BlockEditor({ noteId, people, startBody, initial, onChan
           <Modal opened={mobileLink!==undefined} onClose={()=>setMobileLink(undefined)} title="链接" centered>
             <TextInput label="链接地址" value={mobileLink??''} onChange={e=>setMobileLink(e.currentTarget.value)}/>
             <Button mt="sm" disabled={!!mobileLink&&!/^https?:\/\//i.test(mobileLink)} onClick={()=>{
-              if(mobileLink)editor.chain().focus().setLink({href:mobileLink}).run();
+              if(mobileLink)editor.chain().focus().unsetMark('plainUrl').setLink({href:mobileLink}).run();
               else editor.chain().focus().unsetLink().run();
               setMobileLink(undefined);
             }}>{mobileLink?'应用链接':'移除链接'}</Button>
@@ -421,6 +428,7 @@ export default function BlockEditor({ noteId, people, startBody, initial, onChan
           <BlockHandle editor={editor} boards={boards} openReference={openReference} pick={pick} />
         )}
       </div>
+      {beforeComments}
       <ArticleComments noteId={noteId} names={people} canAttach={!readOnly} />
       {doc && <Comments editor={editor} noteId={noteId} />}
       <EditHistory editor={editor} noteId={noteId} shared={!!doc} readOnly={readOnly} />

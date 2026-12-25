@@ -3,7 +3,7 @@ import { imageAttrs, isInlineImageSrc } from './mediaHtml.ts';
 import { CellSelection, deleteRow, deleteColumn } from '@tiptap/pm/tables';
 import { TableKit } from '@tiptap/extension-table';
 import type { Transaction } from '@tiptap/pm/state';
-import { Extension, Node } from '@tiptap/core';
+import { Extension, Mark, Node } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { AllSelection, NodeSelection, Plugin, TextSelection } from '@tiptap/pm/state';
 import { blockTypes } from '@ragdoc/contracts';
@@ -94,6 +94,15 @@ export const layout = Extension.create({
   },
 });
 export const layoutExtensions = [
+  // Keep explicit plain text plain when auto-linking runs on the next space or Enter.
+  Mark.create({
+    name: 'plainUrl',
+    inclusive: false,
+    excludes: 'link',
+    parseHTML: () => [{ tag: 'span[data-plain-url]' }],
+    renderHTML: () => ['span', { 'data-plain-url': '' }, 0],
+    renderMarkdown: (node, helpers) => helpers.renderChildren(node.content ?? []),
+  }),
   localMedia,
   Node.create({
     name: 'image', inline: true, group: 'inline', atom: true,

@@ -10,7 +10,7 @@ import type { Server } from 'node:http';
 import { WebSocketServer, WebSocket } from 'ws';
 import type { Pool, PoolConnection, RowDataPacket } from 'mysql2/promise';
 import * as Y from 'yjs';
-import { Extension, getSchema, Node } from '@tiptap/core';
+import { Extension, getSchema, Mark, Node } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
@@ -74,6 +74,7 @@ function identify(doc: Y.Doc) {
 const CODE_BLOCK_MARKS = 'bold italic strike textStyle';
 
 export const schema = getSchema([
+  Mark.create({ name: 'plainUrl', inclusive: false, excludes: 'link' }),
   layout,
   TableKit,
   columns,

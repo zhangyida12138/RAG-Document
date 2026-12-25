@@ -32,7 +32,8 @@ function Preview({ source }: { source: string }) {
   return <EditorContent className={classes.markdownPreview} editor={editor} />;
 }
 
-export default function MarkdownPage({ noteId, doc, initial, readOnly, save, startBody }: {
+export default function MarkdownPage({ noteId, doc, initial, readOnly, save, startBody, beforeComments }: {
+  beforeComments?: React.ReactNode;
   noteId: string;
   doc?: Y.Doc;
   initial: string;
@@ -87,6 +88,7 @@ export default function MarkdownPage({ noteId, doc, initial, readOnly, save, sta
       <SegmentedControl data={['编辑', '预览']} value={mode} onChange={setMode} size="xs" mb="md" />
       <EditorContent hidden={mode !== '编辑'} className={classes.markdownSource} editor={editor} />
       {mode === '预览' && <Preview source={source} />}
+      {beforeComments}
       <ArticleComments noteId={noteId} />
     </>
   );
