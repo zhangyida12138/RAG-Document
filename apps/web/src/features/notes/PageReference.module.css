@@ -1,3 +1,51 @@
+.sentinel { height: 1px; flex: none; }
+.sources {
+  margin-top: 28px;
+  padding-top: 20px;
+  border-top: 1px solid var(--app-surface-border);
+  flex: none;
+}
+.sources[data-board] {
+  max-height: 24dvh;
+  overflow-y: auto;
+  margin-top: 8px;
+  padding-top: 8px;
+}
+.accent, .file { color: light-dark(var(--mantine-color-brand-7), var(--mantine-color-brand-3)); }
+.sourceList {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--app-surface-border);
+  border-radius: var(--app-radius-md);
+}
+.sourceList li + li { border-top: 1px solid var(--app-surface-border); }
+.file {
+  display: grid;
+  place-items: center;
+  background: var(--selection);
+  border-radius: 9px;
+  height: 34px;
+}
+.summary { display: grid; gap: 3px; grid-template-columns: minmax(0, 1fr); }
+.sourceList .source {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 16px;
+  padding: 13px 14px;
+  gap: 12px;
+  color: var(--app-fg);
+  overflow-wrap: anywhere;
+}
+.source:focus-visible { outline: 2px solid var(--mantine-color-brand-5); outline-offset: -3px; }
+.source:hover, .source:focus-visible { background: var(--app-bg); }
+.source mark, .wrapper[data-mentioned] {
+  background: var(--selection);
+  color: var(--app-fg);
+  border-radius: 4px;
+}
+.source mark { padding: 1px 4px; }
+.wrapper[data-mentioned] { outline: 2px solid var(--mantine-color-brand-5); outline-offset: 3px; }
 .wrapper {
   display: inline-flex;
   align-items: center;

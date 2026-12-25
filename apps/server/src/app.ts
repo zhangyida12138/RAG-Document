@@ -2,6 +2,7 @@ import { comments } from './routes/comments.ts';
 import { versions } from './routes/versions.ts';
 import { uploadMedia, readMedia } from './routes/media.ts';
 import { handleSearch } from './routes/search.ts';
+import { backlinks } from './routes/backlinks.ts';
 import { handleLinkPreview } from './routes/linkPreview.ts';
 import { unpackArchive } from './routes/unpack.ts';
 import { library } from './routes/library.ts';
@@ -95,6 +96,7 @@ const ROUTES: readonly Route[] = [
   { method: 'POST', pathname: '/api/note-search', handler: handleSearch },
   { method: 'GET', pathname: '/api/notes', handler: handleListNotes },
   { method: 'GET', pathname: '/api/notes/:id/comments', handler: comments },
+  { method: 'GET', pathname: '/api/notes/:id/backlinks', handler: backlinks },
   { method: 'POST', pathname: '/api/notes/:id/comments', handler: comments },
   { method: 'PATCH', pathname: '/api/notes/:id/comments', handler: comments },
   { method: 'GET', pathname: '/api/notes/:id/versions', handler: versions },

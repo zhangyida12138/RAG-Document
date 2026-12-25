@@ -10,7 +10,7 @@ import { postJson, requestJson } from '../../api/http.ts';
 import { message } from '../../components/message.tsx';
 import { BoardThumbnail } from './InlineBoard.tsx';
 import { readDocument } from './documentFormat.ts';
-import { linkTarget, pageReference } from './referenceNode.ts';
+import { insertPlainUrl, linkTarget, pageReference } from './referenceNode.ts';
 import styles from './PageReference.module.css';
 
 const labels = { title: '标题', url: 'URL', thumbnail: '缩略图' };
@@ -24,7 +24,7 @@ function address(target: ReferenceTarget) {
 export function ReferencePicker({ editor, close }: { editor: Editor; close: () => void }) {
   const [targets, setTargets] = useState<ReferenceTarget[]>();
   const [selected, setSelected] = useState<string | null>(null);
-  const [mode, setMode] = useState<ReferenceMode>('title');
+  const [mode, setMode] = useState<ReferenceMode | 'plain'>('title');
   useEffect(() => {
     let active = true;
     requestJson<{ notes: ReferenceTarget[] }>('/api/notes?references=1').then(({ notes }) => {
@@ -40,6 +40,14 @@ export function ReferencePicker({ editor, close }: { editor: Editor; close: () =
   const targetId = input.trim() ? linkTarget(input) : selected;
   function insert() {
     if (!targetId || editor.isDestroyed || !editor.isEditable) return;
+    if (mode === 'plain') {
+      const target = targets?.find(n => n.id === selected);
+      const url = input.trim() || (target && address(target));
+      if (!url) return;
+      insertPlainUrl(editor.view, url);
+      close();
+      return;
+    }
     const node = { type: 'pageReference', attrs: { targetId, mode } };
     if (!editor.chain().focus().insertContentAt(editor.state.selection.to, node).run())
       return message.error('无法在当前位置插入引用');
@@ -68,12 +76,13 @@ export function ReferencePicker({ editor, close }: { editor: Editor; close: () =
             label: [n.title, n.name !== n.title && n.name, n.board ? '画板' : '文章', n.space || '个人空间'].filter(Boolean).join(' · ') }))}
           value={selected} onChange={value => { setSelected(value); if (value) setInput(''); }} />
         <SegmentedControl fullWidth aria-label="展示方式" value={mode}
-          data={referenceModes.map(value => ({ value, label: labels[value] }))}
-          onChange={value => setMode(value as ReferenceMode)} />
-        <Text size="xs" c="dimmed">引用不会授予访问权限。按住 Ctrl 点击或双击可在新窗口打开。</Text>
+          data={[...referenceModes.map(value => ({ value, label: labels[value] })), { value: 'plain', label: '纯文本' }]}
+          onChange={value => setMode(value as typeof mode)} />
+        <Text size="xs" c="dimmed">{mode === 'plain' ? '仅插入网址文字，不创建链接或页面引用。' :
+          '按住 Ctrl 点击或双击打开引用。Ctrl / ⌘ + Shift + V 可直接粘贴纯文本网址。'}</Text>
         <Group justify="end">
           <Button variant="default" onClick={close}>取消</Button>
-          <Button disabled={!targetId} onClick={insert}>插入引用</Button>
+          <Button disabled={!targetId} onClick={insert}>{mode === 'plain' ? '插入纯文本' : '插入引用'}</Button>
         </Group>
       </Stack>
     </Modal>
@@ -125,12 +134,27 @@ function WebImage({ image, host }: { image?: string; host: string }) {
     : <span className={styles.site}><Globe size={36} />{host}</span>;
 }
 
-function ReferenceView({ node, editor, updateAttributes, selected }: NodeViewProps) {
+function ReferenceView({ node, editor, updateAttributes, selected, getPos }: NodeViewProps) {
   const { targetId, mode } = node.attrs;
   const [result, setResult] = useState<WebPage | null>();
   const external = referenceUrl(targetId);
   const href = external?.href;
   const preview = mode === 'thumbnail';
+  useEffect(() => {
+    if (!result || result.id !== targetId || !referenceId.test(targetId)) return;
+    const url = new URL(location.href);
+    if (url.searchParams.get('mention') !== targetId) return;
+    const frame = requestAnimationFrame(() => {
+      const first = editor.view.dom.querySelector<HTMLElement>(`[data-reference-id="${targetId}"]`);
+      if (!first || location.href !== url.href) return;
+      url.searchParams.delete('mention');
+      history.replaceState(history.state, '', url);
+      first.scrollIntoView({ block: 'center' });
+      first.dataset.mentioned = '';
+      window.setTimeout(() => { delete first.dataset.mentioned; }, 3500);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editor, result, targetId]);
   useEffect(() => {
     let sequence = 0;
     if (href) {
@@ -168,7 +192,8 @@ function ReferenceView({ node, editor, updateAttributes, selected }: NodeViewPro
     if (url) openTab(url);
   }
   return (
-    <NodeViewWrapper as="span" className={styles.wrapper} data-selected={selected} contentEditable={false}>
+    <NodeViewWrapper as="span" className={styles.wrapper} data-selected={selected}
+      data-reference-id={referenceId.test(targetId) ? targetId : undefined} contentEditable={false}>
       {target && url ? (
         <span role="link" tabIndex={0} className={preview ? styles.card : styles.link}
           title={url + ' · Ctrl + 单击或双击打开页面'}
@@ -199,6 +224,11 @@ function ReferenceView({ node, editor, updateAttributes, selected }: NodeViewPro
               <Menu.Item key={value} rightSection={value === mode && <Check size={14} />}
                 onClick={() => updateAttributes({ mode: value })}>{labels[value]}</Menu.Item>
             ))}
+            <Menu.Divider />
+            <Menu.Item disabled={!url} onClick={() => {
+              const pos = getPos();
+              if (url && typeof pos === 'number') insertPlainUrl(editor.view, url, pos, pos + node.nodeSize);
+            }}>转为纯文本网址</Menu.Item>
           </Menu.Dropdown>
         </Menu>
       )}

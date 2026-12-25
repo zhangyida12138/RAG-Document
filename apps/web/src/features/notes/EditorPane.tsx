@@ -1,4 +1,5 @@
 import { PageLoading } from '../../components/PageLoading.tsx';
+import { Backlinks } from './Backlinks.tsx';
 import { pendingTitle } from './useDocument.ts';
 import { PageStyle } from './WritingTools.tsx';
 import { useWritingPreferences } from './preferences.ts';
@@ -179,6 +180,7 @@ export function EditorPane({
   }
 
   const savedTime = savedAt === null ? '' : formatUpdatedAt(savedAt);
+  const sources = draft.liveId && <Backlinks key={noteId} id={noteId} title={draft.title} board={!!live.room?.board} />;
 
   return (
     <section ref={scroll} onScroll={e=>scrolls.set(noteId,e.currentTarget.scrollTop)}
@@ -260,16 +262,17 @@ export function EditorPane({
             ) : draft.liveId && !live.room ? (
               <PageLoading />
             ) : typeof draft.content === 'string' && draft.content.startsWith(MARKDOWN_PREFIX) ? (
-              <MarkdownPage noteId={noteId} doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
+              <MarkdownPage noteId={noteId} beforeComments={sources} doc={live.room?.doc} initial={draft.content.slice(MARKDOWN_PREFIX.length)}
                 readOnly={!!readOnly || !can('edit') || live.room?.role === 'reader'}
                 save={value => onChange({ content: MARKDOWN_PREFIX + value })} startBody={startBody} />
             ) : live.room?.board ? (
-              <Board noteId={noteId}
+              <><Board noteId={noteId}
                 doc={live.room.doc}
                 readOnly={!can('board') || !can('edit') || live.room.role === 'reader'}
-              />
+              />{sources}</>
             ) : (
               <BlockEditor
+                beforeComments={sources}
                 noteId={noteId}
                 startBody={startBody}
                 people={live.online.map(person=>person.name)}

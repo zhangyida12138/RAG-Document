@@ -25,9 +25,20 @@ export function referenceUrl(value: unknown): URL | null {
   } catch { return null; }
 }
 
+export type Backlink = {
+  id: string;
+  title: string;
+  space: string | null;
+  spaceId: string | null;
+  count: number;
+  before: string;
+  after: string;
+};
+
 export type SearchHit = {
   id: string;
   title: string;
+  updatedAt: string;
   name?: string | null;
   space?: string | null;
   spaceId?: string | null;

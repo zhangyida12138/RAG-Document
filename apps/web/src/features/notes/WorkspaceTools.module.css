@@ -23,6 +23,23 @@
 .tab[data-active], .tab:hover { background:var(--app-surface); color:var(--app-fg); box-shadow:0 1px 3px #1624190a; }
 .tab button { display:flex; align-items:center; gap:6px; background:none; font:inherit; font-size:13px; color:inherit; border:none; cursor:pointer; padding:6px; }
 .tab span { max-width:155px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.searchFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 116px auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+}
+.searchFilters > * { min-width: 0; }
+.searchFilters button { justify-self: end; }
+.searchHit[data-selected] {
+  color: var(--app-fg);
+  background: var(--selection);
+  box-shadow: inset 3px 0 var(--mantine-color-brand-5);
+}
+@media (max-width: 32em) {
+  .searchFilters { grid-template-columns: minmax(0, 1fr) 110px; }
+}
 .panes { display:flex; flex:1; min-height:0; min-width:0; }
 .primary { flex:1; display:flex; flex-direction:column; min-width:0; }
 .primary:has(+ .secondary) { position: relative; }

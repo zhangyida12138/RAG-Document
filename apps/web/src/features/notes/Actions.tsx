@@ -169,7 +169,7 @@ export function Actions({
         </button>
       )}
       </Portal>
-      <GlobalSearch doc={doc} defaults={[
+      <GlobalSearch doc={doc} spaces={spaces} defaults={[
           ...(canCreate
             ? [
                 { id: 'create', label: '新建文档', onClick: () => !readOnly && doc.createDocument() },

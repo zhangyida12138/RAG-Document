@@ -1,5 +1,5 @@
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
-import { audienceJoins, canRead, canManage, canOrganize, role } from '../store/visibility.ts';
+import { audienceJoins, canRead, canManage, canOrganize, role, visibleSpaceId } from '../store/visibility.ts';
 import { policy, check } from '../security/access.ts';
 /**
  * 笔记（文档）REST：列表、新建、读取、保存、树移动。
@@ -97,10 +97,10 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
   if (ctx.stores.mysql) {
     if (ctx.url.searchParams.has('references')) {
       const [notes] = await ctx.stores.mysql.execute(
-        `SELECT n.id,n.title,k.name,k.space_id AS spaceId,s.name AS space,
+        `SELECT n.id,n.title,k.name,${visibleSpaceId} AS spaceId,s.name AS space,
           n.content='ragdoc:canvas:1' AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown
          FROM knowledge_nodes k JOIN notes n ON n.id=k.note_id JOIN users v ON v.id=?
-         LEFT JOIN spaces s ON s.id=k.space_id ${audienceJoins}
+         ${audienceJoins} LEFT JOIN spaces s ON s.id=${visibleSpaceId}
          WHERE ${canRead} AND k.archived_at IS NULL AND n.archived_at IS NULL
          ORDER BY n.updated_at DESC,n.id`, [user.id]);
       return sendJson(ctx.res, 200, { notes });
@@ -111,14 +111,14 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
       org.state AS organization,${canOrganize} AS canOrganize,
       IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
       k.created_at AS createdAt,COALESCE(n.updated_at,k.created_at) AS updatedAt,
-      COALESCE(sm.access_role,m.access_role) AS sharedRole,k.space_id AS spaceId
+      COALESCE(sm.access_role,m.access_role) AS sharedRole,${visibleSpaceId} AS spaceId
       FROM knowledge_nodes k LEFT JOIN notes n ON n.id=k.note_id
       JOIN users v ON v.id=? ${audienceJoins}
       LEFT JOIN article_organization org ON org.node_id=k.id AND org.user_id=v.id
       WHERE ${canRead}
-      AND k.archived_at IS NULL AND n.archived_at IS NULL AND (k.space_id <=> ? OR (? IS NULL AND k.space_id IS NOT NULL AND sm.user_id IS NULL AND k.owner_id<>v.id AND m.access_role='reader'))
+      AND k.archived_at IS NULL AND n.archived_at IS NULL AND ${visibleSpaceId} <=> ?
       ORDER BY m.access_role IS NOT NULL,k.sort_order,k.created_at,k.id`,
-      [user.id, ctx.url.searchParams.get('space'), ctx.url.searchParams.get('space')],
+      [user.id, ctx.url.searchParams.get('space')],
     );
     return sendJson(ctx.res, 200, { notes: notes.map(row => ({
       ...row, mine: Boolean(row.mine), canOrganize: Boolean(row.canOrganize),
@@ -215,7 +215,7 @@ export async function handleGetNote(ctx: RequestContext): Promise<void> {
     if (reference) {
       const preview = reference === 'thumbnail';
       const [targets] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
-        `SELECT n.id,n.title,k.name,k.space_id AS spaceId,n.content='ragdoc:canvas:1' AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown
+        `SELECT n.id,n.title,k.name,${visibleSpaceId} AS spaceId,n.content='ragdoc:canvas:1' AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown
           ${preview ? ",n.content,IF(n.content='ragdoc:canvas:1',states.snapshot,NULL) AS snapshot" : ''}
          FROM knowledge_nodes k JOIN notes n ON n.id=k.note_id JOIN users v ON v.id=?
          ${audienceJoins}
@@ -231,7 +231,7 @@ export async function handleGetNote(ctx: RequestContext): Promise<void> {
       IF(n.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
       n.created_at AS createdAt,n.updated_at AS updatedAt,n.archived_at AS archivedAt,
       n.content,n.archived_at IS NULL AS live,states.revision,
-      pub.visible,pub.published,${canManage} AS mine,${role} AS role,k.space_id AS spaceId
+      pub.visible,pub.published,${canManage} AS mine,${role} AS role,${visibleSpaceId} AS spaceId
       FROM notes n JOIN knowledge_nodes k ON k.note_id=n.id JOIN users v ON v.id=?
       ${audienceJoins}
       LEFT JOIN note_states states ON states.note_id=n.id

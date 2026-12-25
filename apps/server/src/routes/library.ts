@@ -3,7 +3,7 @@ import { readJsonBody, sendJson } from '../http/json.ts';
 import { errors } from '../http/errors.ts';
 import { requireSession } from './auth.ts';
 import { policy, check } from '../security/access.ts';
-import { canManage, canOrganize, audienceJoins, canRead } from '../store/visibility.ts';
+import { canManage, canOrganize, audienceJoins, canRead, visibleSpaceId } from '../store/visibility.ts';
 import type { RowDataPacket } from 'mysql2/promise';
 
 export async function library(ctx: RequestContext) {
@@ -78,7 +78,7 @@ export async function library(ctx: RequestContext) {
     return sendJson(ctx.res, 200, { ok: true });
   }
   const [items] = await db.execute<RowDataPacket[]>(
-    `SELECT k.id,k.name,IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.space_id,NULL) AS spaceId,
+    `SELECT k.id,k.name,${visibleSpaceId} AS spaceId,
    IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,
    IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,s.name,NULL) AS space,
    (pub.author_id<>v.id AND k.owner_id<>v.id) AS received,org.state AS organization,

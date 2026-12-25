@@ -16,6 +16,8 @@ export const audienceJoins = `
    )
    .join('\n')}`;
 export const canOrganize = `(pub.author_id=v.id OR k.owner_id=v.id OR m.user_id IS NOT NULL)`;
+// A single-document grant belongs in the recipient's personal view, outside the team's tree.
+export const visibleSpaceId = 'IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.space_id,NULL)';
 export const canManage = `(pub.author_id=v.id AND (k.owner_id=v.id OR sm.access_role='editor'))`;
 export const published = `(pub.published=1 AND pub.visible=1
  ${levels.map(i => `AND (pub${i}.node_id IS NULL OR pub${i}.author_id=v.id OR (pub${i}.published=1 AND pub${i}.visible=1))`).join('\n')})`;
