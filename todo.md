@@ -76,3 +76,4 @@
 - [ ] 按[性能方案](docs/canvas-performance.md)复测多画板长文拖动、双人绘制与重连，记录环境与基线。
 - [ ] 在已部署的 4 核、4 GB 内存、50 GB 磁盘环境核对 HTTPS/WSS、资源限制、保存延迟与磁盘占用。在隔离空库演练异机备份恢复，核对目录、正文、画板与权限。
   - 2026-12-24 新增[版本更新指南](deploy.md)和 npm run deploy:pack。已验证未提交改动拦截、--committed-only 打包、归档内容与 SHA-256，11 段 Bash 命令通过 bash -n。待服务器实测更新、备份恢复和镜像回退。
+  - 更新部署指南和 Dockerfile，处理重复下载 Node、源码权限和换行符，增加停服前检查与断点续跑。18 段 Bash 语法及旧 Dockerfile 临时副本修复通过。本机 Docker Hub 认证连接超时，待验证镜像构建、node 权限和生产切换。

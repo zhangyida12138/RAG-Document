@@ -1,5 +1,9 @@
 # 已部署服务器的版本更新
 
+**当前发布中途报错** → 先看第 9 节。已经备份并停服时，保留原 SSH 窗口和变量，不要重新生成时间戳或覆盖旧镜像标签。
+
+**下次正常发布** → 第 1–4 步保持旧站在线，构建并以 node 用户验证新镜像。第 5–7 步停写、备份、迁移、切换和验收。第 8 节用于回退。先提交本次 Dockerfile 修复再打包，已上传的旧包不会自动更新。
+
 适用于单机 Linux、Docker Compose v2、MySQL 8.4、Caddy 和仓库的 infra/tencent 配置。每次按顺序操作。上传压缩包不会改变正在运行的网站。第 5 步开始短暂停服，提前通知用户等到显示已保存再关闭页面。
 
 ## 1. 本地检查并打包（Windows PowerShell）
@@ -67,13 +71,17 @@ test -s "$OLD/.env" && old ps
 ~~~bash
 cd "$HOME"
 sha256sum -c "$FILE.sha256" && mkdir -p "$NEW" "$BACKUP" &&
-tar -xzf "$FILE" -C "$NEW" &&
+(umask 022 && tar -xzf "$FILE" -C "$NEW") &&
 install -m 600 "$OLD/.env" "$NEW/infra/tencent/.env"
 ~~~
 
 确认校验显示 OK 且解压和复制成功。仅解压自己生成的包。新目录避免旧代码残留。原目录、配置和历史压缩包都保留。
 
-## 4. 旧服务在线时准备镜像
+## 4. 停服前构建和验证
+
+### 4.1 核对配置并保留旧镜像（每次发布只做一次）
+
+上一步只在解压源码的子进程里使用 022。发布目录和备份仍受 077 保护，生产 .env 保持 600。不要对整个服务器目录递归开放权限。
 
 ~~~bash
 cd "$NEW/infra/tencent"
@@ -92,10 +100,31 @@ for service in api web; do
   docker image tag "$image" "ragdoc-rollback-$service:$STAMP" || break
 done
 docker image inspect "ragdoc-rollback-api:$STAMP" "ragdoc-rollback-web:$STAMP" --format '{{.Id}}'
+~~~
+
+### 4.2 构建新镜像（可重试）
+
+确认上一步输出两个旧镜像 ID。以下命令都在新版本的 infra/tencent 目录运行。
+
+~~~bash
 dc build api && dc build web
 ~~~
 
-必须看到两个旧镜像 ID 且两次构建成功。构建失败时旧容器仍可继续运行。检查磁盘、网络和构建日志后重试。不要清除回退镜像。
+### 4.3 验证新镜像的运行权限（不连接数据库）
+
+~~~bash
+dc run --rm --no-deps api sh -ec '
+  test "$(id -un)" = node
+  npm pkg get name
+  for file in package.json apps/server/package.json apps/server/src/index.ts apps/server/src/scripts/migrate.ts infra/mysql/*.sql; do
+    test -r "$file" || { echo "无法读取 $file"; exit 1; }
+  done
+  test -w logs
+  echo "API 权限检查通过"
+'
+~~~
+
+两次构建都成功且看到“API 权限检查通过”才进入第 5 步。失败时保留旧容器和回退镜像，按第 9 节处理。
 
 ## 5. 暂停写入，备份并校验
 
@@ -161,3 +190,68 @@ old logs --tail=50 api web
 ~~~
 
 重新执行公网和浏览器验收。记录本次使用的覆盖文件。下一次发布前核对实际运行镜像。若数据库不兼容或迁移中断，保持暂停写入，保留现库和错误日志，先在独立数据库恢复备份并核对账号、权限、目录、正文和画板，再决定修复迁移或切换数据库。直接覆盖生产库可能丢失备份后的新数据。
+
+## 9. 发布中断后从哪里继续
+
+### 9.1 先确认当前阶段
+
+在原 SSH 窗口执行。不要重复给旧镜像打标签。
+
+~~~bash
+type dc old
+printf '新目录 %s\n旧目录 %s\n备份 %s\n' "$NEW" "$OLD" "$BACKUP"
+dc ps -a
+~~~
+
+- 构建时出现 ECONNRESET 或缺少 node-linux-x64，旧站仍在运行时直接处理 9.2。
+- npm 报 EACCES，明确无法打开 /app/package.json 时，这次 npm 尚未启动迁移脚本。若旧容器只被停止、尚未替换且此前没有执行过变更，可用 `old start api web` 先恢复网站。恢复写入后重新做第 5 步，先将原备份另存，避免覆盖。
+- 若 SQL 已开始执行或不确定数据库状态，先核查迁移日志与 schema_migrations，按第 8 节判断兼容性。不要盲目启动旧版。
+- SSH 重连后若提示 dc 或 old 未定义，按 9.3 恢复变量。
+
+### 9.2 修复旧发布包（仅适用于本次旧版单行 RUN）
+
+镜像已提供 Node 24。旧版安装开发依赖 node 时还会下载 node-linux-x64，网络中断会导致安装失败。源码以 077 解压时，容器内 root 复制的文件也可能只有所有者可读。新版 Dockerfile 已处理这两项。先查看当前文件。
+
+~~~bash
+cd "$NEW/infra/tencent"
+cat -n Dockerfile
+~~~
+
+如果已经有多行 RUN 和 USER node 后的权限检查，跳过下面的修改，直接回到 4.2。旧包需要修改时，先备份、统一换行，再替换原 npm 安装行。这样也能处理之前已经添加 npm pkg delete 的版本。CRLF 或行尾空格都可能使原来的精确匹配失效。
+
+~~~bash
+cp -n Dockerfile Dockerfile.before-fix &&
+sed -i 's/\r$//' Dockerfile &&
+sed -i '/^RUN .*npm ci /c\RUN npm pkg delete devDependencies.node && chmod -R a+rX package*.json tsconfig.base.json apps packages infra && npm ci --no-audit --no-fund && mkdir -p logs && chown node logs' Dockerfile
+cat -n Dockerfile
+~~~
+
+核对安装行包含 npm pkg delete、chmod 和 npm ci，且在 USER node 前。若没有变化，停止并检查文件。不要用 root 运行迁移或应用。回到 4.2 和 4.3。其他包仍报 ECONNRESET 时，检查构建网络、DNS 和 npm 仓库连通性，网络恢复后重试。无需关闭 TLS 校验。
+
+若旧服务从备份后一直停写且原备份已校验，检查通过后直接从第 6 步继续。若恢复过写入，先换一个备份文件夹，再从第 5 步开始，保留原时间戳目录供回退。
+
+~~~bash
+BACKUP="$BASE/backups/$STAMP/retry-$(date +%H%M%S)"
+mkdir -p "$BACKUP" && printf '%s\n' "$OLD" > "$BACKUP/previous-dir"
+~~~
+
+### 9.3 SSH 断开后恢复本次发布上下文
+
+仅在需要续接时执行。按实际目录替换项目名、版本号和原时间戳。若已做过二次备份，另核对最新备份路径。
+
+~~~bash
+PROJECT=ragdoc-prod
+VERSION=f0fbcfeee853
+STAMP=20261224-152942
+BASE="$HOME/ragdoc-deploy"
+NEW="$BASE/releases/$VERSION-$STAMP"
+BACKUP="$BASE/backups/$STAMP"
+OLD=$(cat "$BACKUP/previous-dir")
+umask 077
+set -o pipefail
+old() { docker compose -p "$PROJECT" --env-file "$OLD/.env" -f "$OLD/compose.yaml" "$@"; }
+dc() { docker compose -p "$PROJECT" --env-file "$NEW/infra/tencent/.env" -f "$NEW/infra/tencent/compose.yaml" "$@"; }
+test -s "$OLD/.env" && test -s "$NEW/infra/tencent/.env" && cd "$NEW/infra/tencent" && dc ps -a
+~~~
+
+确认目录、容器和备份属于同一次发布，再按 9.1 判断继续位置。
