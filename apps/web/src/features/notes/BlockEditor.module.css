@@ -199,7 +199,7 @@
 .addBlock {
   position: absolute;
   z-index: 5;
-  width: 30px;
+  width: var(--block-control-width, 30px);
   height: 28px;
   color: var(--app-muted);
   border: 0;
@@ -208,6 +208,7 @@
   border-radius: 6px;
 }
 .grip {
+  translate: -100% 0;
   touch-action: none;
   cursor: grab;
 }
@@ -227,6 +228,7 @@
   cursor: grabbing;
 }
 .addBlock {
+  translate: -200% 0;
   cursor: pointer;
 }
 .body [data-columns] {

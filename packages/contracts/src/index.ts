@@ -306,7 +306,10 @@ export type NoteRecord = {
 
 /** 列表只给文档树需要的字段，不带正文。 */
 export const MARKDOWN_PREFIX = 'ragdoc:markdown:1\n';
+// Persisted in pageAppearance by index. Append new symbols without reordering.
+export const pageIcons = ['📖','🍃','🗂️','💡','📝','🌱','🎯','💬','🚀','🧩'] as const;
 export type NoteSummary = {
+  icon?: number | null;
   organization?: 'pinned' | 'filed' | null;
   canOrganize?: boolean;
   mine?: boolean;
@@ -508,6 +511,7 @@ export type ManagedUser = AccessPolicy & {
   protected: boolean;
 };
 export type ManagedArticle = {
+  icon?: number | null;
   id: string;
   name: string;
   title: string;

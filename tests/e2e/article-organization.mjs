@@ -115,6 +115,46 @@ try {
   assert.equal(favorite.status,404);
   const denied = await server.request('/api/library', {method:'POST',headers,body:{id:a.id,organization:'filed'}});
   assert.equal(denied.status,404);
+  assert.equal((await server.request('/api/admin?article=' + a.id)).status, 404);
+  page.on('dialog', dialog => dialog.accept());
+  await page.goto(origin + '/library');
+  const batch = async name => {
+    await page.getByLabel('全选当前列表文章').check();
+    await page.getByRole('button', { name, exact: true }).click();
+    await menu.waitFor({state:'hidden'});
+    await page.getByText('没有匹配的内容').waitFor();
+  };
+  await batch('批量归档');
+  await page.getByText('已归档', {exact:true}).click();
+  await menu.waitFor();
+  await batch('批量取消归档');
+  await page.getByText('全部', {exact:true}).click();
+  await menu.waitFor();
+  await batch('批量删除');
+  assert.equal((await page.request.get(origin + '/api/trash').then(r=>r.json())).notes.length, 2);
+
+  const tag = randomUUID();
+  const docs = await Promise.all([1,2].map(i => stores.notes.createNote({
+    ownerId: ids[1], title: tag + i, content: '私有正文' + i, createdAt: new Date(),
+  })));
+  await page.unroute('**/api/admin?*');
+  assert.equal((await page.request.get(origin + '/api/admin?article=' + docs[0].id)).status(), 404);
+  await stores.mysql.execute('INSERT INTO user_access VALUES (?,1,JSON_ARRAY())', [ids[0]]);
+  await page.goto(origin + '/admin');
+  await page.getByRole('tab',{name:'文章管理'}).click();
+  await page.getByLabel('搜索',{exact:true}).fill(tag);
+  for (const doc of docs) await page.getByLabel('选择 · ' + doc.title).check();
+  await page.getByRole('button',{name:'查看正文'}).first().click();
+  await page.getByRole('dialog').getByText(/私有正文/).waitFor();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'批量删除'}).click();
+  await page.getByRole('button',{name:'恢复',exact:true}).nth(1).waitFor();
+  for (const doc of docs) {
+    const response = await page.request.get(origin + '/api/admin?article=' + doc.id);
+    assert.equal((await response.json()).text,doc.content);
+  }
+  await page.getByRole('button',{name:'恢复',exact:true}).first().click();
+  await page.getByRole('button',{name:'移入回收站',exact:true}).waitFor();
   console.log('Article organization OK');
 } finally {
   await browser?.close();

@@ -18,7 +18,8 @@ let browser;
 try {
   await vite.listen();
   browser = await chromium.launch({ channel: 'chrome' });
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(12000);
   const button = name => page.getByRole('button', { name, exact: true }).first();
   const preview = async name => {
@@ -61,6 +62,20 @@ try {
   assert.deepEqual(await body.locator(':scope > p').allTextContents(), ['准备验收编辑器', '']);
   await page.keyboard.insertText('第二段');
   assert.equal(await body.locator(':scope > p').last().textContent(), '第二段');
+  const firstBlock = body.locator(':scope > p').first();
+  const add = button('在下方插入内容块');
+  const grip = button('拖动内容块');
+  for (const width of [800, 640, 375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await firstBlock.hover();
+    const p = await firstBlock.boundingBox();
+    const g = await grip.boundingBox();
+    const plus = await add.boundingBox();
+    assert(plus.x >= 0 && plus.x + plus.width <= g.x && g.x + g.width <= p.x,
+      `Block controls must fit left of the text at ${width}px`);
+    await add.click({ trial: true });
+    await grip.click({ trial: true });
+  }
   await button('收藏文档').click();
   await button('取消收藏').waitFor();
   const noteId = new URL(page.url()).hash.slice(1);
@@ -129,17 +144,56 @@ try {
   await page.locator('.tiptap').filter({hasText:'分屏内容'}).waitFor();
   await button('专注模式').click();
   await button('退出专注模式').click();
+  const appearance = page.getByRole('group', { name: '文档外观' }).first();
+  const titleField = page.getByLabel('文档标题').first();
+  const toolbarVisible = () => page.waitForFunction(() =>
+    getComputedStyle(document.querySelector('[aria-label="文档外观"]')).opacity === '1');
+  await titleField.hover();
+  await toolbarVisible();
+  await page.mouse.move(0, 0);
+  await titleField.focus();
+  await toolbarVisible();
+  const toolbarBox = await appearance.boundingBox();
+  assert(toolbarBox.y + toolbarBox.height <= (await titleField.boundingBox()).y);
   await button('添加封面').click();
   await page.getByRole('menuitem',{name:'山岚'}).click();
+  const list = await page.context().newPage();
+  list.setDefaultTimeout(8000);
+  await list.goto(origin + '/library');
+  await list.getByRole('heading',{name:'我的知识库'}).waitFor();
+  for (const [action, icon] of [['添加图标','🚀'], ['更换图标','📖']]) {
+    await titleField.hover();
+    await button(action).click();
+    await page.getByRole('menuitem',{name:icon}).click();
+    await page.locator('nav').getByText(icon,{exact:true}).first().waitFor();
+    await list.getByText(icon,{exact:true}).first().waitFor();
+  }
+  await list.reload();
+  await list.getByText('📖',{exact:true}).first().waitFor();
+  await button('更换图标').click();
+  await page.getByRole('menuitem',{name:'移除图标'}).click();
+  await list.getByText('📖',{exact:true}).first().waitFor({state:'detached'});
   await button('添加图标').click();
   await page.getByRole('menuitem',{name:'📖'}).click();
+  await list.getByText('📖',{exact:true}).first().waitFor();
+  await list.close();
   await preview('styled');
+  await button('更换封面').click();
+  const coverChooser = page.waitForEvent('filechooser');
+  await page.getByRole('menuitem',{name:'上传本地图片'}).click();
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
+  await (await coverChooser).setFiles({name:'封面.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+  const cover = page.getByAltText('自定义封面');
+  await cover.evaluate(img => img.decode());
+  const src = await cover.getAttribute('src');
   await page.getByLabel('发表评论').fill('测试评论');
   await button('发表评论').click();
   await page.getByText('测试评论',{exact:true}).waitFor();
   await page.reload();
   await button('更换封面').waitFor();
   await button('更换图标').waitFor();
+  await cover.evaluate(img => img.decode());
+  assert.equal(await cover.getAttribute('src'), src);
   await button('取消收藏').waitFor();
   await page.keyboard.press('Control+k');
   await page.getByRole('dialog').getByLabel('全局搜索').fill('分屏内容');

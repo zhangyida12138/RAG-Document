@@ -34,6 +34,7 @@ import { NOTE_MAX_DEPTH } from '@ragdoc/contracts';
 import type { NoteSummary } from '@ragdoc/contracts';
 
 import { PlusIcon } from '../../components/icons.tsx';
+import { pageIcons } from '@ragdoc/contracts';
 
 import classes from './notes.module.css';
 
@@ -462,9 +463,12 @@ export function DocumentTree({
                       classNames={{ label: classes.treeItemLabel }}
                       leftSection={
                         item.organization === 'pinned' ? (
-                          <Pin size={16} aria-label="已置顶" color="var(--mantine-primary-color-filled)" />
+                          <><Pin size={14} aria-label="已置顶" color="var(--mantine-primary-color-filled)" />
+                            {item.icon != null && <span aria-hidden="true">{pageIcons[item.icon]}</span>}</>
                         ) : item.folder ? (
                           <Folder size={16} />
+                        ) : item.icon != null ? (
+                          <span aria-hidden="true">{pageIcons[item.icon]}</span>
                         ) : row.note.markdown ? (
                           <FileCode size={16} aria-label="Markdown" />
                         ) : row.note.board ? (

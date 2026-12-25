@@ -221,7 +221,7 @@ export function EditorPane({
             )}
           </Portal>
 
-          {live.room && !live.room.board && <PageStyle doc={live.room.doc}
+          {live.room && !live.room.board && <PageStyle key={noteId} noteId={noteId} doc={live.room.doc}
             editable={!readOnly && can('edit') && live.room.role!=='reader'}/>}
           <TextInput
             ref={title}

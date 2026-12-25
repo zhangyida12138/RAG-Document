@@ -78,7 +78,7 @@ export async function library(ctx: RequestContext) {
     return sendJson(ctx.res, 200, { ok: true });
   }
   const [items] = await db.execute<RowDataPacket[]>(
-    `SELECT k.id,k.name,${visibleSpaceId} AS spaceId,
+    `SELECT k.id,(SELECT icon FROM note_icons WHERE note_id=n.id) AS icon,k.name,${visibleSpaceId} AS spaceId,
    IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,
    IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,s.name,NULL) AS space,
    (pub.author_id<>v.id AND k.owner_id<>v.id) AS received,org.state AS organization,

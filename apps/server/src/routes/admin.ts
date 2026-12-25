@@ -6,13 +6,15 @@ import { readJsonBody, sendJson } from '../http/json.ts';
 import { errors } from '../http/errors.ts';
 import type { RequestContext } from '../http/context.ts';
 import { policy } from '../security/access.ts';
+import { searchableText } from './search.ts';
+import { referenceId } from '@ragdoc/contracts';
 
 /** 管理后台文档列表查询：管理员可见全部文档（未发布 / 隐藏 / 已归档均包含），普通用户走各自权限链路不受影响。 */
 export function adminArticlesQuery(query: string, offset: number) {
   const safeOffset = Math.max(0, Math.floor(Number(offset) || 0));
   return {
     sql:
-      `SELECT n.id,n.title,COALESCE(k.name,n.title) AS name,COALESCE(u.email,'') AS email,n.archived_at IS NOT NULL AS archived,` +
+      `SELECT n.id,(SELECT icon FROM note_icons WHERE note_id=n.id) AS icon,n.title,COALESCE(k.name,n.title) AS name,COALESCE(u.email,'') AS email,n.archived_at IS NOT NULL AS archived,` +
       ` n.content='ragdoc:canvas:1' AS board FROM notes n` +
       ` LEFT JOIN knowledge_nodes k ON k.note_id=n.id` +
       ` LEFT JOIN publications p ON p.node_id=COALESCE(k.id,n.id)` +
@@ -95,6 +97,16 @@ export async function admin(ctx: RequestContext) {
       conn.release();
     }
     return sendJson(ctx.res, 200, { ok: true });
+  }
+  const article = ctx.url.searchParams.get('article');
+  if (article !== null) {
+    if (!referenceId.test(article)) throw errors.notFound('文章');
+    const [rows] = await db.execute<RowDataPacket[]>('SELECT title,content FROM notes WHERE id=?', [article]);
+    const row = rows[0];
+    if (!row || row.content === 'ragdoc:canvas:1') throw errors.notFound('文章');
+    writeLog({ time: new Date().toISOString(), action: 'viewArticle', actor: user.id, target: article });
+    ctx.res.setHeader('Cache-Control', 'private, no-store');
+    return sendJson(ctx.res, 200, { title: row.title, text: searchableText(row.content) });
   }
   const query = (ctx.url.searchParams.get('q') ?? '').trim().slice(0, 200);
   const page = Math.min(100000, Math.max(0, Math.floor(Number(ctx.url.searchParams.get('page')) || 0)));

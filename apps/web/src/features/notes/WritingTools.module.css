@@ -1,10 +1,29 @@
 .cover { height:clamp(95px,16vw,185px);border-radius:15px;margin-bottom:14px }
 .symbol {font-size:42px;line-height:1.2}
 .cover + .symbol{margin:-40px 0 6px 20px;position:relative}
-.decorate {transition:opacity 130ms;margin-left:-6px}
-@media(hover:hover){
-  .decoration:not(:hover):not(:focus-within):not(:has([aria-expanded=true])) .decorate{opacity:0}
-  .decoration:has(+ :hover) .decorate{opacity:1}
+.decoration { position: relative; }
+.decorate {
+  width: fit-content;
+  padding: 3px;
+  border-radius: 9px;
+  border: 1px solid var(--app-surface-border);
+  background: var(--app-surface);
+  box-shadow: 0 3px 10px #10182810;
+  transition: opacity 130ms, transform 130ms;
+}
+.decorate button { color: var(--app-fg); font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .decoration:not(:hover):not(:focus-within):not(:has([aria-expanded=true])):not(:has(+ :is(:hover,:focus-within))) .decorate {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  /* Bridge the title's top margin while moving the pointer to the controls. */
+  .decoration:has(.decorate)::after {
+    content: '';
+    position: absolute;
+    inset: 100% 0 auto;
+    height: var(--mantine-spacing-sm);
+  }
 }
 .mobile {position:fixed;bottom:0;left:0;right:0;display:flex;justify-content:space-evenly;
   padding:5px 3px calc(5px + env(safe-area-inset-bottom));box-shadow:var(--float-shadow);overflow:auto;

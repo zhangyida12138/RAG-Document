@@ -16,7 +16,7 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { prosemirrorToYXmlFragment, prosemirrorJSONToYDoc, yDocToProsemirrorJSON } from '@tiptap/y-tiptap';
 import { validSequence, blockTypes, SESSION_COOKIE_NAME } from '@ragdoc/contracts';
-import { referenceId, referenceUrl, referenceModes, type ReferenceMode } from '@ragdoc/contracts';
+import { pageIcons, referenceId, referenceUrl, referenceModes, type ReferenceMode } from '@ragdoc/contracts';
 import { digestSessionToken } from './security/session-token.ts';
 import { parseCookieHeader } from './http/cookies.ts';
 import type { AppConfig } from './config.ts';
@@ -344,6 +344,7 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
   // 锁住归属、会话与权限行后再合并。事务提交成功才向发送方确认。
   async function sync(peer: Peer, data?: Buffer) {
     let repair: Uint8Array | undefined;
+    let iconChanged: boolean | undefined;
     const db = await pool.getConnection();
     try {
       await db.beginTransaction();
@@ -392,13 +393,27 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
             if (n.type.name === 'inlineBoard') ids.add(n.attrs.id);
           });
         }
+        const appearance = doc.getMap<number | string>('pageAppearance');
+        const previousIcon = appearance.get('icon');
         Y.applyUpdate(doc, data);
         validateImages(doc);
         if (doc.share.has('pageAppearance')) {
-          for (const [key,value] of doc.getMap<number>('pageAppearance')) {
-            if (!Number.isInteger(value) || value < 0 || value >= (key==='icon'?10:key==='cover'?4:0))
+          for (const [key,value] of doc.getMap<unknown>('pageAppearance')) {
+            if (key === 'cover' && typeof value === 'string' && referenceId.test(value)) {
+              const [images] = await db.execute<RowDataPacket[]>(
+                "SELECT id FROM note_media WHERE id=? AND note_id=? AND mime LIKE 'image/%'", [value, peer.id]);
+              if (images.length) continue;
+            }
+            if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= (key==='icon'?pageIcons.length:key==='cover'?4:0))
               throw new RangeError('文档封面或图标无效');
           }
+        }
+        const icon = appearance.get('icon');
+        if (previousIcon !== icon) {
+          iconChanged = true;
+          if (icon === undefined) await db.execute('DELETE FROM note_icons WHERE note_id=?', [peer.id]);
+          else await db.execute('INSERT INTO note_icons(note_id,icon) VALUES(?,?) ON DUPLICATE KEY UPDATE icon=?',
+            [peer.id, icon, icon]);
         }
         for (const key of doc.share.keys()) {
           if (!key.startsWith('layers:')) continue;
@@ -487,10 +502,10 @@ export function attachLive(server: Server, pool: Pool, config: AppConfig) {
         [...peers]
           .filter((p) => p !== peer && p.id === peer.id)
           .map(async (p) => {
-            if (await check(p)) send(p, { update: base64(outgoing) });
+            if (await check(p)) send(p, { update: base64(outgoing), iconChanged });
           }),
       );
-      send(peer, { ack: true });
+      send(peer, { ack: true, iconChanged });
     }
   }
   server.on('upgrade', (req, socket, head) => {

@@ -1,5 +1,29 @@
 import { databaseUrl as resolveDatabaseUrl } from '../config.ts';
-import { createConnection } from 'mysql2/promise';
+import { createConnection, type Connection, type RowDataPacket } from 'mysql2/promise';
+import * as Y from 'yjs';
+import { pageIcons } from '@ragdoc/contracts';
+
+// Decode legacy snapshots once, in bounded batches, instead of on every list request.
+async function backfillIcons(db: Connection) {
+  let cursor = '';
+  for (;;) {
+    const [rows] = await db.execute<RowDataPacket[]>(
+      "SELECT note_id,snapshot,revision FROM note_states WHERE note_id>? AND LOCATE('pageAppearance',snapshot)>0 ORDER BY note_id LIMIT 16",
+      [cursor]);
+    if (!rows.length) return;
+    for (const row of rows) {
+      cursor = row.note_id;
+      const doc = new Y.Doc();
+      Y.applyUpdate(doc, row.snapshot);
+      const icon = doc.getMap<number>('pageAppearance').get('icon');
+      doc.destroy();
+      if (icon !== undefined && Number.isInteger(icon) && pageIcons[icon])
+        await db.execute(
+          `INSERT INTO note_icons(note_id,icon) SELECT note_id,? FROM note_states WHERE note_id=? AND revision=?
+           ON DUPLICATE KEY UPDATE icon=?`, [icon, cursor, row.revision, icon]);
+    }
+  }
+}
 /**
  * MySQL 执行 infra/mysql 并记录版本，PostgreSQL 顺序执行 infra/migrations（每个文件一个事务）。
  * 用法：DATABASE_URL=postgres://... npm run migrate
@@ -26,6 +50,7 @@ export async function runMigrations(
         if (Array.isArray(rows) && rows.length) continue;
         // MySQL DDL 隐式提交，各迁移需可重入。
         await db.query(await readFile(new URL(file, dir), 'utf8'));
+        if (file === '0015_note_icons.sql') await backfillIcons(db);
         await db.execute('INSERT INTO schema_migrations VALUES (?)', [file]);
         applied.push(file);
       }

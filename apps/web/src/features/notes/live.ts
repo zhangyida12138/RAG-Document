@@ -140,6 +140,11 @@ export function useLive(id?: string) {
         }
         if (msg.online) report({ online: msg.online });
         if (msg.update) Y.applyUpdate(doc, bytes(msg.update), 'remote');
+        if (msg.iconChanged) {
+          const channel = new BroadcastChannel('ragdoc.library');
+          channel.postMessage(id);
+          channel.close();
+        }
         if (msg.ack && flight) {
           void acknowledge(flight).catch(warn);
           flight = undefined;

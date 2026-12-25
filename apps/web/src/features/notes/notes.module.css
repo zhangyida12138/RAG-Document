@@ -145,12 +145,14 @@
 }
 
 .editor {
+  --block-control-width: 30px;
+  --editor-inset: 20px;
   display: flex;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   background: var(--app-surface);
-  padding: 40px 20px;
+  padding: 40px var(--editor-inset);
 }
 
 .editorInner {
@@ -174,6 +176,11 @@
   padding: 22px clamp(24px, 4vw, 58px) 48px;
 
   background: var(--app-surface);
+}
+
+/* Keep both block controls inside the scrollable editor. */
+.editorSurface:has(:global(.tiptap)[contenteditable='true']) {
+  padding-left: max(clamp(24px, 4vw, 58px), calc(2 * var(--block-control-width) + 2px - var(--editor-inset)));
 }
 
 /*
@@ -207,7 +214,9 @@
 
 @media (max-width: 48em) {
   .editor {
-    padding: 16px 12px 24px;
+    --block-control-width: 24px;
+    --editor-inset: 12px;
+    padding: 16px var(--editor-inset) 24px;
   }
 
   .editorSurface {

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { pageIcons } from '@ragdoc/contracts';
 import { Link } from 'react-router-dom';
 import { Button, Container, Group, Paper, Stack, Text, Title } from '@mantine/core';
 import { ArrowLeft, FileText, Folder, Library, PenTool, SearchX, Trash2 } from 'lucide-react';
@@ -8,7 +9,7 @@ type Section = 'library' | 'trash' | 'admin';
 const headings = {
   library: ['我的知识库', '浏览和整理知识库、文档与画板'],
   trash: ['回收站', '查找和恢复已删除的文档、目录与画板'],
-  admin: ['管理中心', '管理用户权限与账号状态，查看和归档文章'],
+  admin: ['管理中心', '管理用户权限与账号状态，查看、删除和恢复全站文章'],
 };
 
 function Illustration({ section }: { section: Section }) {
@@ -117,11 +118,12 @@ export function CollectionPage({
   );
 }
 
-export function ItemIcon({ folder, board }: { folder?: boolean; board?: boolean }) {
+export function ItemIcon({ folder, board, icon }: { folder?: boolean; board?: boolean; icon?: number | null }) {
   const Icon = folder ? Folder : board ? PenTool : FileText;
   return (
     <span className={styles.icon} data-kind={folder ? 'folder' : board ? 'board' : 'file'}>
-      <Icon size={19} strokeWidth={1.8} />
+      {icon != null && pageIcons[icon] ? <span aria-hidden="true" style={{fontSize:20}}>{pageIcons[icon]}</span>
+        : <Icon size={19} strokeWidth={1.8} />}
     </span>
   );
 }

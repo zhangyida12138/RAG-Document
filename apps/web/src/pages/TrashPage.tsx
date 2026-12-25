@@ -8,6 +8,7 @@ import { Search, RotateCcw } from 'lucide-react';
 import { requestJson, postJson } from '../api/http.ts';
 
 type Item = {
+  icon?: number | null;
   id: string;
   title: string;
   space: string | null;
@@ -163,7 +164,7 @@ export default function TrashPage() {
                         )
                       }
                     />
-                    <ItemIcon folder={n.kind === '目录'} board={n.kind === '画板'} />
+                    <ItemIcon icon={n.icon} folder={n.kind === '目录'} board={n.kind === '画板'} />
                     <Stack gap={2} style={{ minWidth: 0, flex: 1 }}>
                       <Text truncate title={n.title} fw={500}>
                         {n.title}

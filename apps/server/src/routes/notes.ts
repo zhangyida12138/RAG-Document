@@ -108,7 +108,7 @@ export async function handleListNotes(ctx: RequestContext): Promise<void> {
     const [notes] = await ctx.stores.mysql.execute<import('mysql2/promise').RowDataPacket[]>(
       `SELECT k.id,k.name,COALESCE(n.title,k.name) AS title,k.note_id IS NULL AS folder,
       pub.visible,pub.published,${canManage} AS mine,(n.content='ragdoc:canvas:1') AS board,n.content LIKE 'ragdoc:markdown:1\n%' AS markdown,
-      org.state AS organization,${canOrganize} AS canOrganize,
+      org.state AS organization,(SELECT icon FROM note_icons WHERE note_id=n.id) AS icon,${canOrganize} AS canOrganize,
       IF(k.owner_id=v.id OR sm.user_id IS NOT NULL,k.parent_id,NULL) AS parentId,k.sort_order AS sortOrder,
       k.created_at AS createdAt,COALESCE(n.updated_at,k.created_at) AS updatedAt,
       COALESCE(sm.access_role,m.access_role) AS sharedRole,${visibleSpaceId} AS spaceId

@@ -523,9 +523,9 @@ try {
   await manage.getByRole('tab', { name: '文章管理' }).click();
   await manage.getByLabel('搜索', { exact: true }).fill(target.title);
   await manage.getByText(target.title, { exact: true }).waitFor();
-  await button(manage, '归档').click();
+  await button(manage, '移入回收站').click();
   await button(manage, '恢复').click();
-  await button(manage, '归档').waitFor();
+  await button(manage, '移入回收站').waitFor();
   await manage.close();
   assert.equal(
     (await call(a, 'admin', { op: 'access', id: users[0].id, admin: false, denied: [] })).status,

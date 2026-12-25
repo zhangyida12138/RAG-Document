@@ -1,6 +1,7 @@
 import { PageLoading } from '../components/PageLoading.tsx';
 import { CollectionPage, EmptyList, ItemIcon } from './CollectionPage.tsx';
 import styles from './CollectionPage.module.css';
+import { useArticleBatch } from './useArticleBatch.tsx';
 import { message } from '../components/message.tsx';
 import { useEffect, useState } from 'react';
 import { Navigate } from 'react-router-dom';
@@ -89,6 +90,16 @@ export default function AdminPage() {
       setSaving(false);
     }
   }
+  const batch = useArticleBatch(data?.articles?.filter(n => !n.archived) ?? [],
+    JSON.stringify([tab, search, page]), 'admin', true, () => reload(v => v + 1));
+  const [preview, setPreview] = useState<{title: string; text: string}>();
+  async function view(id: string) {
+    try {
+      setPreview(await requestJson<{title: string; text: string}>('/api/admin?article=' + id));
+    } catch (error) {
+      message.error((error as Error).message);
+    }
+  }
   if (denied) return <Navigate to="/" replace />;
   if (!loaded)
     return (
@@ -98,6 +109,10 @@ export default function AdminPage() {
     );
   return (
     <CollectionPage section="admin">
+      <Modal opened={!!preview} onClose={() => setPreview(undefined)} title={preview?.title} size="lg">
+        <Text size="xs" c="dimmed" mb="md">只读正文 · 最近保存的版本</Text>
+        <Text style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{preview?.text.trim() ? preview.text : '暂无文字内容'}</Text>
+      </Modal>
       <div className={styles.toolbar}>
         <Tabs
           variant="pills"
@@ -191,36 +206,39 @@ export default function AdminPage() {
                   )}
                 </Group>
               ))}
+            {tab === 'articles' && batch.toolbar}
             {tab === 'articles' &&
               data?.articles?.map((n) => (
                 <Group key={n.id} className={styles.row} gap="sm">
-                  <ItemIcon board={n.board} />
+                  {!n.archived && batch.checkbox(n)}
+                  <ItemIcon icon={n.icon} board={n.board} />
                   <div className={styles.details}>
                     <Group gap={8}>
                       <Text fw={600}>{n.name}</Text>
                       <Badge variant="light" color="gray">
                         {n.board ? '画板' : '文档'}
                       </Badge>
-                      {n.archived && <Badge color="orange">已归档</Badge>}
+                      {n.archived && <Badge color="orange">回收站</Badge>}
                     </Group>
                     <Text size="sm" c="dimmed">
                       {n.title !== n.name ? n.title + ' · ' : ''}
                       {n.email}
                     </Text>
                   </div>
+                  {!n.board && <Button size="xs" variant="subtle" onClick={() => view(n.id)}>查看正文</Button>}
                   <Button
                     size="xs"
                     variant="light"
                     color={n.archived ? 'blue' : 'red'}
-                    disabled={saving}
+                    disabled={saving || batch.busy}
                     onClick={() =>
                       change(
                         { op: n.archived ? 'restore' : 'archive', id: n.id },
-                        (n.archived ? '恢复' : '归档') + '「' + n.name + '」？',
+                        (n.archived ? '恢复' : '移入回收站') + '「' + n.name + '」？',
                       )
                     }
                   >
-                    {n.archived ? '恢复' : '归档'}
+                    {n.archived ? '恢复' : '移入回收站'}
                   </Button>
                 </Group>
               ))}
@@ -251,7 +269,7 @@ export default function AdminPage() {
             <Text>{target.email}</Text>
             <Switch
               label="管理员"
-              description="可管理全站账号、权限及文章归档"
+              description="可管理全站账号和权限，查看所有文章正文、删除及恢复文章"
               checked={target.admin}
               onChange={(e) => setTarget({ ...target, admin: e.currentTarget.checked })}
             />

@@ -1,6 +1,7 @@
 import { PageLoading } from '../components/PageLoading.tsx';
 import { CollectionPage, EmptyList, ItemIcon } from './CollectionPage.tsx';
 import styles from './CollectionPage.module.css';
+import { useArticleBatch } from './useArticleBatch.tsx';
 import { useDocumentClick } from '../features/notes/useDocumentClick.ts';
 import { useNavigate } from 'react-router-dom';
 import { message } from '../components/message.tsx';
@@ -24,6 +25,7 @@ import { requestJson, postJson } from '../api/http.ts';
 import type { AccessPolicy, Permission } from '@ragdoc/contracts';
 
 type Item = {
+  icon?: number | null;
   organization: 'pinned' | 'filed' | null;
   id: string;
   name: string;
@@ -129,6 +131,8 @@ export default function LibraryPage() {
     if (filter === '仅自己' && n.visible) return false;
     return !query || [n.name, n.title, path(n)].join(' ').toLowerCase().includes(query);
   });
+  const batch = useArticleBatch(filtered.filter(n => !n.folder), filter + ':' + q,
+    filter === '已归档' ? 'filed' : 'library', can('archive'), () => setRefresh(v => v + 1));
   return (
     <CollectionPage section="library" link={can('read') && can('restore') ? 'trash' : undefined}>
       <div className={styles.toolbar}>
@@ -157,6 +161,7 @@ export default function LibraryPage() {
           {error ? <Button onClick={() => setRefresh((v) => v + 1)}>重新加载</Button> : <PageLoading compact />}
         </Stack>
       )}
+      {batch.toolbar}
       {data && !filtered.length && <EmptyList>没有匹配的内容</EmptyList>}
       <div>
         {filtered.map((n) => {
@@ -164,7 +169,8 @@ export default function LibraryPage() {
           return (
             <div key={n.id} className={styles.row}>
               <Group wrap="nowrap" gap="sm">
-                <ItemIcon folder={n.folder} board={n.board} />
+                {!n.folder && batch.checkbox(n)}
+                <ItemIcon icon={n.icon} folder={n.folder} board={n.board} />
                 <div className={styles.details}>
                   <Group gap={6} wrap="nowrap">
                     {n.organization === 'pinned' && (

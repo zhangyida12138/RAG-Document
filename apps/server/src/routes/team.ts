@@ -89,7 +89,7 @@ export async function team(ctx: RequestContext) {
       }
     }
     const [notes] = await db.execute(
-      `SELECT k.id,k.name AS title,sp.name AS space,
+      `SELECT k.id,(SELECT icon FROM note_icons WHERE note_id=n.id) AS icon,k.name AS title,sp.name AS space,
       IF(k.note_id IS NULL,'目录',IF(n.content='ragdoc:canvas:1','画板','文档')) AS kind,
       COALESCE(k.archived_at,n.archived_at) AS archivedAt,k.owner_id=v.id AS owned
       ${scope} ORDER BY archivedAt DESC,k.id`,

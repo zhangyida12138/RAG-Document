@@ -339,14 +339,10 @@ export function BlockHandle({
       target.current = idOf(item) ?? '';
       grip.hidden = false;
       const top = gripCenter(item, rect) - base.top - grip.offsetHeight / 2;
-      const min = 2 - base.left;
-      const space = (item.matches('li') ? item.parentElement!.getBoundingClientRect().left : rect.left) - base.left;
-      const gripLeft = Math.max(min, space - 30);
-      grip.style.top = top + 'px';
-      grip.style.left = gripLeft + 'px';
+      const edge = item.matches('li') ? item.parentElement!.getBoundingClientRect().left : rect.left;
       plus.hidden = false;
-      plus.style.top = top + 'px';
-      plus.style.left = (space - 60 >= min ? gripLeft - 30 : gripLeft + 30) + 'px';
+      grip.style.top = plus.style.top = top + 'px';
+      grip.style.left = plus.style.left = edge - base.left + 'px';
     }
     function down(e: PointerEvent) {
       if (!active || e.button !== 0) return;
