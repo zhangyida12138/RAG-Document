@@ -5,6 +5,7 @@ import { LoginPage } from '../features/auth/LoginPage.tsx';
 import { RequireAuth } from '../features/auth/session.tsx';
 import { NotFoundPage } from '../pages/NotFoundPage.tsx';
 import { SharePage } from '../pages/SharePage.tsx';
+import { ConsentPage } from '../pages/OAuth.tsx';
 
 const TrashPage = lazy(() => import('../pages/TrashPage.tsx'));
 const LibraryPage = lazy(() => import('../pages/LibraryPage.tsx'));
@@ -16,6 +17,7 @@ const WorkspacePage = lazy(async () => ({
 const titles: Record<string, string> = {
   '/': '工作区',
   '/login': '登录',
+  '/oauth/authorize': '应用授权',
   '/library': '我的知识库',
   '/trash': '回收站',
   '/admin': '后台管理',
@@ -34,6 +36,7 @@ export function AppRouter() {
       <Suspense fallback={<PageLoading />}>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/oauth/authorize" element={<RequireAuth><ConsentPage key={search}/></RequireAuth>} />
           <Route path="/share/:token" element={<RequireAuth><SharePage /></RequireAuth>} />
           <Route path="/" element={<RequireAuth><WorkspacePage key={search} /></RequireAuth>} />
           <Route path="/admin" element={<RequireAuth><AdminPage /></RequireAuth>} />

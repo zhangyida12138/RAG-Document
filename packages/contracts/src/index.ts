@@ -130,6 +130,7 @@ export const ERROR_CODES = {
   payloadTooLarge: 'PAYLOAD_TOO_LARGE',
   notFound: 'NOT_FOUND',
   noteNotFound: 'NOTE_NOT_FOUND',
+  versionConflict: 'VERSION_CONFLICT',
   /** 文档树的移动非法（父级不存在 / 已归档 / 形成环 / 层级过深）。 */
   noteTreeInvalid: 'NOTE_TREE_INVALID',
   methodNotAllowed: 'METHOD_NOT_ALLOWED',
@@ -558,4 +559,16 @@ export function validSequence(data: unknown): data is SequenceData {
       (m) => m && actor(m.from) && actor(m.to) && name(m.label, 80) && typeof m.reply === 'boolean',
     )
   );
+}
+
+export type MarkdownCodeNode = {
+  attrs?: { language?: string | null };
+  content?: { text?: string | null }[];
+};
+
+/** 代码块 Markdown 序列化：忽略行内 mark，只输出纯文本，避免代码围栏里混入 `**` 等标记。 */
+export function renderCodeBlockMarkdown(node: MarkdownCodeNode) {
+  const language = node.attrs?.language || '';
+  const text = (node.content ?? []).map(child => child.text ?? '').join('');
+  return `\`\`\`${language}\n${text}\n\`\`\``;
 }

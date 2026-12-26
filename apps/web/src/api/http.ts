@@ -90,6 +90,7 @@ function toApiError(response: Response, payload: unknown): ApiError {
 }
 
 export type RequestOptions = {
+  signal?: AbortSignal;
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   headers?: Record<string, string>;
@@ -100,6 +101,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {},
   const { method = 'GET', body, headers } = options;
   const init: RequestInit = {
     method,
+    signal: options.signal,
     // 会话走 HttpOnly Cookie，必须带上凭据
     credentials: 'include',
     headers: {
@@ -118,6 +120,7 @@ export async function requestJson<T>(path: string, options: RequestOptions = {},
   try {
     response = await fetch(path, init);
   } catch {
+    options.signal?.throwIfAborted();
     throw new ApiError({
       code: NETWORK_ERROR_CODE,
       message: '无法连接服务端',
@@ -135,14 +138,16 @@ export async function requestJson<T>(path: string, options: RequestOptions = {},
   return payload as T;
 }
 
-/** 双提交 CSRF：先读可读的 rag_csrf Cookie，缺失时向服务端申领一次。 */
+let pendingCsrf: Promise<CsrfResponse> | undefined;
+/** Concurrent requests must agree on one token. Only share an in-flight issuance, never a cached token. */
 async function resolveCsrfToken(forceRefresh: boolean): Promise<string> {
+  if (pendingCsrf) return (await pendingCsrf).csrfToken;
   if (!forceRefresh) {
     const existing = readCookie(CSRF_COOKIE_NAME);
     if (existing !== null) return existing;
   }
-  const issued = await requestJson<CsrfResponse>('/api/auth/csrf');
-  return issued.csrfToken;
+  pendingCsrf = requestJson<CsrfResponse>('/api/auth/csrf').finally(() => { pendingCsrf = undefined; });
+  return (await pendingCsrf).csrfToken;
 }
 
 /** 需要 CSRF 头的状态变更方法。GET 不在此列，读请求不校验令牌。 */
@@ -154,9 +159,13 @@ async function mutateWithCsrf<T>(
   body: unknown,
   forceRefresh: boolean,
   decode?: Decoder<T>,
+  signal?: AbortSignal,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const token = await resolveCsrfToken(forceRefresh);
+  signal?.throwIfAborted();
   return requestJson<T>(path, {
+    signal,
     method,
     body,
     headers: { [CSRF_HEADER_NAME]: token },
@@ -167,19 +176,19 @@ async function mutateWithCsrf<T>(
  * 状态变更请求统一入口：令牌可能因过期或换设备失效，命中 CSRF_INVALID 时
  * 重新申领令牌并重试一次（只重试一次，避免签名错误变成死循环）。
  */
-async function mutateJson<T>(method: MutatingMethod, path: string, body: unknown, decode?: Decoder<T>): Promise<T> {
+async function mutateJson<T>(method: MutatingMethod, path: string, body: unknown, decode?: Decoder<T>, signal?: AbortSignal): Promise<T> {
   try {
-    return await mutateWithCsrf<T>(method, path, body, false, decode);
+    return await mutateWithCsrf<T>(method, path, body, false, decode, signal);
   } catch (error) {
     if (error instanceof ApiError && error.code === 'CSRF_INVALID') {
-      return await mutateWithCsrf<T>(method, path, body, true, decode);
+      return await mutateWithCsrf<T>(method, path, body, true, decode, signal);
     }
     throw error;
   }
 }
 
-export async function postJson<T>(path: string, body: unknown, decode?: Decoder<T>): Promise<T> {
-  return mutateJson<T>('POST', path, body, decode);
+export async function postJson<T>(path: string, body: unknown, decode?: Decoder<T>, signal?: AbortSignal): Promise<T> {
+  return mutateJson<T>('POST', path, body, decode, signal);
 }
 
 /** PATCH 同样走双提交 CSRF，文档保存复用这条路径，不另起一套请求逻辑。 */

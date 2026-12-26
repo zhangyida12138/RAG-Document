@@ -17,7 +17,7 @@ const preview = process.env.PREVIEW_DIR;
 if (preview) await mkdir(preview, { recursive: true });
 const errors = [];
 const password = randomUUID();
-const origin = 'http://localhost:5173';
+const origin = process.env.RAGDOC_TEST_PREVIEW === '1' ? 'http://127.0.0.1:5196' : 'http://localhost:5173';
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const text = (page) =>
   body(page).evaluate((node) => {

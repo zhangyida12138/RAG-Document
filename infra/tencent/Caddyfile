@@ -1,6 +1,7 @@
 {$DOMAIN} {
     encode gzip
-    handle /api/* {
+    @backend path /api/* /.well-known/oauth-* /mcp
+    handle @backend {
         reverse_proxy api:3000
     }
     handle {

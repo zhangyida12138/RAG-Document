@@ -16,6 +16,7 @@
 | `MYSQL_PORT` | Compose、服务端 | 3307 | 否 | 3307 |
 | `MYSQL_PASSWORD` | Compose、服务端 | 首次自动生成 | 本地 MySQL 必填 | 不要写入 Git |
 | `ADMIN_USER_ID` | 服务端 | 空，关闭后台 | 否 | 已有用户 UUID |
+| `OAUTH_CLIENTS` | 服务端、生产 Compose | `[]` | 否 | 公开客户端 JSON 数组，可按应用限制 `services` 和 `scopes`，见[接入指南](agent-integration.md)。首个 `ALLOWED_ORIGINS` 用作签发方与原文地址 |
 | `DATABASE_URL` | `config.ts:85`、`scripts/migrate.ts` | 空（优先使用 MYSQL_PASSWORD） | 否（生产持久化必填） | `postgres://ragdoc:ragdoc@127.0.0.1:5432/ragdoc` |
 | `SESSION_SECRET` | `config.ts:70-74` | 开发固定值 `dev-session-secret-do-not-use-in-production` | **生产必填** | 32 字节随机串 |
 | `CSRF_SECRET` | `config.ts:75` | `"<SESSION_SECRET>:csrf"` | 否 | 32 字节随机串 |
@@ -63,7 +64,7 @@ NODE_ENV=development
 PORT=3000
 
 # --- 2) 数据存储 -----------------------------------------------------------
-# 留空 = 内存存储（进程退出即丢数据，仅本地调试）
+# 未配置 MYSQL_PASSWORD 且 DATABASE_URL 留空时使用内存存储
 # 用 PostgreSQL（先 npm run migrate 建表）：
 # DATABASE_URL=postgres://ragdoc:ragdoc@127.0.0.1:5432/ragdoc
 DATABASE_URL=
@@ -76,6 +77,7 @@ CSRF_SECRET=
 
 # --- 4) 跨域白名单 ---------------------------------------------------------
 ALLOWED_ORIGINS=http://localhost:5173,http://localhost:3000
+OAUTH_CLIENTS=[]
 
 # --- 5) Cookie 与反向代理 --------------------------------------------------
 # 本地 http 调试必须 false，否则浏览器不保存会话 Cookie（表现为登录后又变未登录）
@@ -96,7 +98,7 @@ SESSION_TTL_DAYS=7
 2. **改端口要成对改**：`PORT=3001` 时，`npm run dev:web` 前要 `$env:RAGDOC_SERVER_ORIGIN='http://127.0.0.1:3001'`，否则前端 `/api` 代理仍打 3000。
 3. **`COOKIE_SECURE` 别在本地设 true**：http 下浏览器会丢弃 `Secure` Cookie，登录态直接失效。
 4. **生产三件套**：`NODE_ENV=production` + 真实 `SESSION_SECRET` + 独立 `CSRF_SECRET`，并把 `ALLOWED_ORIGINS` 换成真实域名（否则状态变更请求全 403）。
-5. **`DATABASE_URL` 留空会静默退化成内存存储**：`apps/server/src/index.ts:8-11` 只在启动日志里打出 `store=memory`，没有告警；要持久化必须显式配置并先 `npm run migrate`。
+5. `DATABASE_URL` 和 `MYSQL_PASSWORD` 都留空时会使用内存存储。OAuth 与外部文档读取需要 MySQL，配置后先执行 `npm run migrate`。
 6. `.env` 不要提交（`.gitignore` 已含 `.env`）；`.env.example` 只放占位值。
 
 ## 5. 本轮验证记录（2026-12-11，Node v26.10.0）

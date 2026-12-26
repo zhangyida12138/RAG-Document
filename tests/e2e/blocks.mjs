@@ -171,13 +171,19 @@ export async function testBlocks(a, preview) {
   await grip.click();
   await a.keyboard.press('Alt+a');
   assert.match(await a.evaluate(() => window.getSelection().toString()), /段落甲[\s\S]*列表内容/);
-  await a.getByRole('button', { name: '新建', exact: true }).first().click();
-  await body.click();
+  async function nextEditor() {
+    const previous = await body.elementHandle();
+    await a.getByRole('button', { name: '新建', exact: true }).first().click();
+    await a.waitForFunction(node => !node.isConnected, previous);
+    await previous.dispose();
+    await body.click();
+    await body.locator(':scope > p').first().waitFor();
+  }
+  await nextEditor();
   await testListMoves(a);
-  await a.getByRole('button', { name: '新建', exact: true }).first().click();
-  await body.click();
+  await nextEditor();
   await a.keyboard.insertText('/table');
-  await a.getByText('3 × 3').first().waitFor();
+  await a.getByRole('option', { name: /3 × 3/, selected: true }).waitFor();
   await a.keyboard.press('Enter');
   const table = body.locator('table');
   await table.waitFor();

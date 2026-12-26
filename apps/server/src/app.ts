@@ -1,4 +1,6 @@
 import { comments } from './routes/comments.ts';
+import { oauthRoutes, tokenPaths } from './routes/oauth.ts';
+import { openRoutes } from './routes/open.ts';
 import { versions } from './routes/versions.ts';
 import { uploadMedia, readMedia } from './routes/media.ts';
 import { handleSearch } from './routes/search.ts';
@@ -69,6 +71,14 @@ export type CreatedApp = {
 };
 
 const ROUTES: readonly Route[] = [
+  ...oauthRoutes,
+  ...openRoutes,
+  ...['GET', 'POST'].map(method => ({
+    method, pathname: '/mcp',
+    handler: async function mcp(ctx: RequestContext) {
+      await (await import('./routes/mcp.ts')).handleMcp(ctx);
+    },
+  })),
   { method: 'GET', pathname: '/api/auth/identity', handler: identity },
   { method: 'POST', pathname: '/api/auth/identity', handler: identity },
   { method: 'POST', pathname: '/api/import/unpack', handler: unpackArchive },
@@ -170,7 +180,8 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
       const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
       const method = (req.method ?? 'GET').toUpperCase();
       const cookies = parseCookieHeader(req.headers.cookie);
-      if (!SAFE_METHODS.has(method)) {
+      const bearerOnly = method === 'POST' && (tokenPaths.includes(url.pathname) || url.pathname === '/mcp');
+      if (!SAFE_METHODS.has(method) && !bearerOnly) {
         guardUnsafeRequest(req, cookies, config);
       }
       const match = router.match(method, url.pathname);
@@ -205,6 +216,15 @@ export function createApp(options: CreateAppOptions = {}): CreatedApp {
         return;
       }
       res.setHeader('x-request-id', requestId);
+      const path = context?.url.pathname ?? req.url?.split('?')[0] ?? '';
+      if (path.startsWith('/api/open/') || tokenPaths.includes(path) || path === '/mcp') {
+        for (const [name, value] of Object.entries(failure.headers ?? {})) res.setHeader(name, value);
+        const codes: Record<number, string> = {
+          400: 'invalid_request', 401: 'invalid_token', 403: 'forbidden',
+          404: 'not_found', 405: 'method_not_allowed', 409: 'version_conflict', 413: 'invalid_request', 429: 'rate_limited',
+        };
+        return sendJson(res, failure.status, { error: codes[failure.status] ?? 'server_error', requestId });
+      }
       sendError(res, failure);
     }
   }

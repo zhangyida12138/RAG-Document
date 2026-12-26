@@ -42,32 +42,34 @@ export function WorkspacePage() {
   const [state, setState] = useState<State>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
-    let alive = true,
-      seq = 0;
+    let pending: AbortController | undefined;
     async function load() {
-      const current = ++seq;
+      pending?.abort();
+      pending = new AbortController();
+      const { signal } = pending;
       try {
-        const result = await requestJson<State>('/api/spaces');
-        if (alive && current === seq) {
+        const result = await requestJson<State>('/api/spaces', {signal});
+        if (!signal.aborted) {
           setState((prev) => (JSON.stringify(prev) === JSON.stringify(result) ? prev : result));
           setFailed(false);
         }
       } catch (error) {
-        if (alive && current === seq && error instanceof ApiError && error.status === 401) {
+        if (signal.aborted) return;
+        if (error instanceof ApiError && error.status === 401) {
           location.replace('/login');
           return;
         }
-        if (alive && current === seq) {
-          setFailed(true);
-          message.error('工作区加载失败，请重试');
-        }
+        setFailed(true);
+        message.error('工作区加载失败，请重试');
+      } finally {
+        if (!signal.aborted) pending=undefined;
       }
     }
     void load();
-    const timer = setInterval(load, 15000);
+    const timer = setInterval(() => { if (!document.hidden && !pending) void load(); }, 15000);
     window.addEventListener('focus', load);
     return () => {
-      alive = false;
+      pending?.abort();
       clearInterval(timer);
       window.removeEventListener('focus', load);
     };

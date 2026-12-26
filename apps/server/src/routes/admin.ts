@@ -75,11 +75,16 @@ export async function admin(ctx: RequestContext) {
             status,
             id,
           ]);
-          if (status === 'disabled')
+          if (status === 'disabled') {
             await conn.execute(
               'UPDATE sessions SET revoked_at=UTC_TIMESTAMP(3) WHERE user_id=? AND revoked_at IS NULL',
               [id],
             );
+            await conn.execute(
+              'UPDATE oauth_grants SET revoked_at=UTC_TIMESTAMP(3) WHERE user_id=? AND revoked_at IS NULL',
+              [id],
+            );
+          }
         } else throw errors.validation('管理操作无效', []);
       }
       await conn.commit();

@@ -1,3 +1,4 @@
+import { literalSearch } from '../store/literalSearch.ts';
 import { MARKDOWN_PREFIX } from '@ragdoc/contracts';
 import type { RowDataPacket } from 'mysql2/promise';
 import type { SearchHit } from '@ragdoc/contracts';
@@ -59,7 +60,7 @@ export async function handleSearch(ctx: RequestContext) {
       WHERE f.user_id=v.id AND f.node_id=k.id AND f.starred=1)`);
   }
   let cursor = typeof body?.cursor === 'string' && referenceId.test(body.cursor) ? body.cursor : '';
-  const pattern = new RegExp(query.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'iu');
+  const pattern = literalSearch(query);
   const hits: SearchHit[] = [];
   const db = ctx.stores.mysql;
   // 分批读取有权限的文档，限制单次读取的富文本体积。

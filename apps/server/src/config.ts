@@ -7,7 +7,9 @@
 
 import type { RateLimitRule } from './security/rate-limit.ts';
 
+import { registeredClients, type Client } from './security/clients.ts';
 export type AppConfig = {
+  oauthClients?: Client[];
   port: number;
   nodeEnv: string;
   isProduction: boolean;
@@ -84,6 +86,10 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
 
   const allowedOrigins = readString(env, 'ALLOWED_ORIGINS')?.split(',').map((item) => item.trim()).filter((item) => item.length > 0) ?? DEFAULT_ALLOWED_ORIGINS;
 
+  const oauthClients = registeredClients(env.OAUTH_CLIENTS);
+  if (oauthClients.length && isProduction && !allowedOrigins[0]?.startsWith('https://')) {
+    throw Error('OAuth 生产环境的首个 ALLOWED_ORIGINS 必须是 HTTPS 地址');
+  }
   const sessionTtlDays = readInt(env, 'SESSION_TTL_DAYS', DEFAULT_SESSION_TTL_DAYS);
 
   return {
@@ -95,6 +101,7 @@ export function loadConfig(env: EnvLike = process.env): AppConfig {
     sessionSecret,
     csrfSecret,
     allowedOrigins,
+    oauthClients,
     cookieSecure: readBool(env, 'COOKIE_SECURE', isProduction),
     trustProxy: readBool(env, 'TRUST_PROXY', false),
     sessionTtlMs: sessionTtlDays * 24 * 60 * 60 * 1000,

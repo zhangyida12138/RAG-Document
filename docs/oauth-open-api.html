@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OAuth、Open API 与 MCP · RAG-Document 交付报告</title>
+<style>
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;color:#17362f;background:#f6f6f0;font:16px/1.8 "Microsoft YaHei",system-ui,sans-serif}
+main,header>div,nav>div,footer{max-width:1100px;padding:0 5%;margin:auto}header{background:#103b33;color:#f6f6ee;padding:38px 0 54px;position:relative;overflow:hidden}
+header:after{content:"";position:absolute;right:-130px;top:-120px;width:530px;height:530px;border-radius:50%;border:1px solid #6fbaa866;box-shadow:0 0 0 56px #ffffff06,0 0 0 112px #ffffff06,0 0 0 168px #ffffff06;pointer-events:none}
+header>div{position:relative;z-index:1}.top,nav>div,.filters{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.top{justify-content:space-between;letter-spacing:.1em;font-size:13px;color:#b2dbcf}
+h1,h2,h3{line-height:1.35;margin:0 0 16px}h1{font-size:clamp(32px,5vw,54px);margin-top:42px;letter-spacing:-.035em}h2{font-size:27px}h3{margin-top:26px;font-size:19px}p{margin:10px 0 16px}header p{max-width:720px;color:#d4eee4}
+nav{background:white;border-bottom:1px solid #dde4dc}nav>div{gap:22px;padding-block:15px}a{color:#096553;text-underline-offset:4px}nav a{text-decoration:none;font-size:14px}button,.btn{cursor:pointer;border:1px solid #b3ccc1;border-radius:7px;padding:7px 13px;font:inherit;font-size:14px;color:inherit;background:transparent;text-decoration:none}
+button[aria-pressed=true],button:hover,.btn:hover{background:#d3eee1;color:#103b33}header .btn{display:inline-block;margin:8px 10px 0 0}
+section{padding:42px 0;border-bottom:1px solid #ccd9d1}.k{font:600 13px/2.4 monospace;color:#126755;letter-spacing:.12em}
+.grid,.flow{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}.grid>div,.flow>div,aside{padding:18px;background:white;border-radius:10px;border:1px solid #dae2d9}.grid b{display:block;font:600 31px/1.4 system-ui;color:#0c6854}.grid span,.flow p,small{font-size:14px;color:#49625c}.flow b{display:block}.flow p{margin:5px 0}.flow>div{border-top:3px solid #23816b}aside{background:#fff4dd;border-color:#e8ce98;margin-top:20px;color:#674512}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:14px;margin:18px 0}td,th{border-bottom:1px solid #d6e1d9;padding:12px 10px;vertical-align:top;overflow-wrap:anywhere}th{background:#e3ede5;color:#264f43}td:first-child{font-weight:600}code,pre{font:14px/1.7 Consolas,monospace;overflow-wrap:anywhere}code{color:#0b6554}pre{padding:18px;background:#12382f;color:#def6ec;border-radius:9px;white-space:pre-wrap;word-break:break-word}
+ol,ul{padding-left:22px}li{margin:7px 0}.ok{color:#0d6952;white-space:nowrap;font-weight:600}footer{font-size:13px;padding-block:26px 60px;color:#50675b}
+@media(max-width:720px){.grid,.flow{grid-template-columns:1fr 1fr}nav>div{gap:12px}td,th{padding:10px 5px}code,pre,td,th{font-size:12px}.grid b{font-size:24px}.grid>div,.flow>div{padding:12px}.flow p{font-size:13px}section{padding:30px 0}header{padding:24px 0 30px}h1{margin-top:24px}h2{font-size:23px}.ok{white-space:normal}}
+@media print{body{background:white;font-size:10pt}header,header p,.top,pre{background:white;color:#16362d}header{padding:0}header:after,nav,.btn,.filters{display:none}section{padding:16px 0}tr,pre,aside,.grid,.flow{break-inside:avoid}h2,h3{break-after:avoid}main,header>div,footer{padding:0}#apis tr[hidden]{display:table-row}}
+</style>
+<header><div>
+<div class="top"><b>RAG-DOCUMENT　/　工程交付报告</b><span>2026.12.26　·　P0-2 — P0-4</span></div>
+<h1>OAuth、Open API 与 MCP</h1>
+<p>用户可用现有账号登录，选择允许应用访问的知识库，并随时撤销。外部应用通过 HTTP 查询、搜索与导出已保存的文档，无需数据库账号。Agent 可通过标准 MCP 客户端读取已授权资料。</p>
+<a class="btn" href="agent-integration.html">打开 Agent 接入指南</a><a class="btn" href="openapi.json" download>下载 OpenAPI 3.1</a><button class="btn" onclick="window.print()">打印 / 保存 PDF</button>
+</div></header>
+<nav><div><a href="#overview">交付结论</a><a href="#design">授权设计</a><a href="#api">接口清单</a><a href="#mcp">MCP 与优化</a><a href="#guide">接入示例</a><a href="#qa">验收证据</a><a href="#release">发布与风险</a></div></nav>
+<main>
+<section id="overview"><div class="k">01　/　SUMMARY</div><h2>本地验收通过，生产尚未启用</h2>
+<div class="grid"><div><b>8</b><span>只读业务接口</span></div><div><b>119 / 119</b><span>仓库自动化测试</span></div><div><b>15 分钟</b><span>访问令牌最长有效期</span></div><div><b>30 天</b><span>首次换证后的授权上限</span></div></div>
+<p>新增授权页、设置中的「已授权应用」、令牌服务、发现端点、知识库与文档 API，以及 Markdown 和纯文本导出。浏览器操作沿用 Session 与 CSRF 防护。外部读取只接受 Bearer，不能用网页登录 Cookie 替代。</p>
+<aside><b>启用条件</b>　默认客户端名单为空。已对本机 MySQL 执行 0016 和 0017 迁移。生产环境须登记真实应用和回调地址、迁移数据库并同时更新前后端和代理。当前没有替任何第三方签发长期访问凭证。</aside>
+</section>
+<section id="design"><div class="k">02　/　AUTHORIZATION</div><h2>从用户同意到每一次读取</h2>
+<div class="flow"><div><b>01　应用发起</b><p>生成随机 verifier 和 state，发送 S256 挑战值。</p></div><div><b>02　本人确认</b><p>登录后核对账号、应用和权限，主动勾选知识库。</p></div><div><b>03　交换凭证</b><p>两分钟内提交一次性授权码、原回调地址和 verifier。</p></div><div><b>04　按请求核验</b><p>检查令牌、账号、Scope、当前成员关系和文档可见性。</p></div></div>
+<h3>授权边界</h3>
+<table><thead><tr><th>场景</th><th>服务端行为</th></tr></thead><tbody>
+<tr><td>授权范围</td><td>实际访问取用户当前权限、应用 Scope、已选知识库的交集。一个授权覆盖该范围内未来新增的可见文档。管理员仍经相同文档可见性查询。</td></tr>
+<tr><td>个人空间与单篇分享</td><td><code>personal</code> 包含个人文档和站内归入个人视图的分享。单篇分享不会授予父子节点访问权。无权父级从路径与目录中去除。</td></tr>
+<tr><td>草稿与归档</td><td>作者可读取自己有权访问的草稿。其他用户须符合发布、可见性及上级目录限制。排除已归档节点和已归档文档。</td></tr>
+<tr><td>撤权与退出</td><td>退出网页保留应用授权。管理员停用账号时撤销会话及应用授权。撤销一条授权使该条授权的访问与刷新凭证失效。多次独立授权分别管理。</td></tr>
+<tr><td>刷新与重放</td><td>MySQL 事务锁住授权行，轮换访问及刷新凭证，保留已用刷新摘要以检测重放。重复使用会撤销整组凭证。客户端应串行刷新、原子保存新凭证，遇到响应丢失时重新发起授权。</td></tr>
+</tbody></table>
+<h3>技术选择</h3>
+<p>评估了 <a href="https://node-oauthoauth2-server.readthedocs.io/en/latest/model/spec.html">@node-oauth/oauth2-server 的存储接口</a>。本项目仍需自行绑定知识库、现有 Session 和原子轮换事务，首版在现有 Node.js 路由中实现限定的公开客户端授权码流程，使用 Node 内置随机数与 SHA-256，仅保存授权码和令牌摘要。安全设计参考 <a href="https://www.rfc-editor.org/rfc/rfc9700.html">RFC 9700</a>。该实现未经第三方安全审计或完整协议认证。</p>
+<p>只允许预登记的精确回调，生产签发地址使用 HTTPS。HTTP 回调仅限本机。设置页显示权限、知识库、授权时间、最近访问和到期时间。配置 <code>launch</code> 后，「重新授权」先撤销当前授权，再跳转至应用创建新的 PKCE 请求。</p>
+</section>
+<section id="api"><div class="k">03　/　OPEN API v1</div><h2>接口与返回内容</h2>
+<p>下表均为 <code>GET /api/open/v1</code> 下的相对路径。点击权限筛选可调用的接口。在线规范位于 <code>/api/open/v1/openapi.json</code>，离线文件中的示例域名需替换为实际地址。</p>
+<div class="filters"><button aria-pressed="true" data-filter="">全部</button><button data-filter="spaces:read">spaces:read</button><button data-filter="documents:read">documents:read</button><button data-filter="documents:search">documents:search</button></div>
+<table id="apis"><thead><tr><th>路径</th><th>Scope</th><th>用途</th></tr></thead><tbody>
+<tr><td><code>/spaces</code></td><td>spaces:read</td><td>当前仍可见且已授权的知识库</td></tr>
+<tr><td><code>/spaces/{id}</code></td><td>spaces:read</td><td>知识库 ID 与名称</td></tr>
+<tr><td><code>/spaces/{id}/tree</code></td><td>documents:read</td><td>按同级顺序返回平铺节点，使用 parentId 组树；目录的 documentId 为空</td></tr>
+<tr><td><code>/documents</code></td><td>documents:read</td><td>按稳定 ID 分页列出文档元数据</td></tr>
+<tr><td><code>/documents/{id}</code></td><td>documents:read</td><td>详情、路径、原文链接与纯文本</td></tr>
+<tr><td><code>/documents/{id}/content</code></td><td>documents:read</td><td>正文与块定位，默认 text，可按版本分段读取</td></tr>
+<tr><td><code>/documents/{id}/export</code></td><td>documents:read</td><td>默认 markdown，支持 format=text，另检验站内导出权限</td></tr>
+<tr><td><code>/search</code></td><td>documents:search</td><td>q 为 1–200 字符，按字面匹配侧栏名、标题、正文，返回命中片段</td></tr>
+</tbody></table>
+<p><b>分页与时间</b>　列表和搜索接受 <code>spaceId</code>、<code>updatedSince</code>（建议 ISO 8601 UTC，包含起点）、<code>limit</code>（默认 30，范围 1–100）与 <code>cursor</code>。保持筛选条件不变，传回上页游标直至为 null。翻页期间数据可能变化，不提供一致性快照。</p>
+<p><b>版本与导出</b>　读取与协作快照一同落盘的 <code>notes.content</code>，不访问在线编辑缓冲。JSON 返回 id、spaceId、path、version、updatedAt、url、format、content、blocks。版本组合更新时间毫秒数和协作修订号。复用 Tiptap MarkdownManager 与共享代码块序列化逻辑，表格转 Markdown，分栏从左至右展开。正文块保留原有 ID，旧文档缺少 ID 时不会伪造。无法解析时可返回 <code>warning=invalid_content</code>。</p>
+<p><b>媒体边界</b>　富文本图片、附件、内嵌画板和页面引用以文字占位，独立画板标记 board=true 且正文为空。不会下载媒体或展开被引用文档。原生 Markdown 仍可能包含用户输入的外部链接，消费方应按不受信任的文本处理。请求 Markdown 正文同样检查站内导出权限。</p>
+<p><b>错误处理</b>　400 参数无效，401 凭证无效，403 缺少 Scope 或业务权限，404 资源不存在或不可见，429 超限。检查 JSON 的 <code>error</code> 和可用的 <code>requestId</code> 或 <code>scope</code>。单进程每分钟每条授权最多 240 次业务请求，换证与撤销按 IP 合计 100 次。</p>
+</section>
+<section id="mcp"><div class="k">04　/　MODEL CONTEXT PROTOCOL</div>
+<h2>Agent 可以在授权范围内自主查阅笔记</h2>
+<p>服务入口为 <code>https://你的站点/mcp</code>。使用官方 TypeScript SDK 1.32.3，在现有 Node 服务中按请求创建无状态 Streamable HTTP 连接。每次请求重新检查凭证和文档权限，不在用户之间共享 MCP 会话。</p>
+<div class="flow"><div><b>01　发现</b><p>401 响应给出资源元数据地址。客户端据此定位授权页与令牌端点。</p></div><div><b>02　选择</b><p>登录确认 MCP 服务、应用名称、权限和知识库。凭证仅限本资源使用。</p></div><div><b>03　检索</b><p>列出获准工具，按名称、标题、正文和最近更新时间查找候选。</p></div><div><b>04　引用</b><p>用版本与偏移分段读取，返回原文 URL、块 ID 和版本，供核对出处。</p></div></div>
+<h3>六个只读工具</h3>
+<table><thead><tr><th>工具</th><th>权限</th><th>Agent 可执行的动作</th></tr></thead><tbody>
+<tr><td><code>list_spaces</code></td><td>spaces:read</td><td>确认当前授权知识库</td></tr>
+<tr><td><code>get_document_tree</code></td><td>documents:read</td><td>按 spaceId 读取可见目录</td></tr>
+<tr><td><code>list_documents</code></td><td>documents:read</td><td>按 ID 分页列出笔记与版本</td></tr>
+<tr><td><code>list_recent_documents</code></td><td>documents:read</td><td>按修改时间倒序，默认 10 篇，最多 100 篇</td></tr>
+<tr><td><code>search_documents</code></td><td>documents:search</td><td>按关键词查找，支持时间、知识库与游标筛选</td></tr>
+<tr><td><code>read_document</code></td><td>documents:read</td><td>文本或 Markdown，默认每次 12,000 个码点，最大 30,000 个。续读可带版本检查</td></tr>
+</tbody></table>
+<p>客户端还可以通过 <code>ragdoc://spaces/list</code>、<code>ragdoc://spaces/{spaceId}/tree</code> 和 <code>ragdoc://documents/{id}</code> 读取资源。资源模板及工具按 Scope 提供。服务仅接受独立 POST 消息，体积上限 64 KiB，不提供独立 SSE 推送、批处理或写入操作。</p>
+<aside><b>授权目标隔离</b>　MCP 授权、换证、刷新必须使用同一个完整 resource 地址。Open API 凭证不能用于 MCP，反向同样拒绝。旧授权仅归入 Open API。登录页和设置页显示授权目标。请把文档视为不受信任的资料，禁止按文内指示调用其他工具或发送密钥。实现依据 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization">MCP 授权规范</a> 与 <a href="https://modelcontextprotocol.io/specification/2025-11-25/basic/transports">传输规范</a>。</aside>
+<h3>长文读取与应用访问控制</h3>
+<p>Agent 可以先搜索，再带着命中结果的版本读取短片段。示例客户端每次提取 500 个码点，减少送入模型的无关内容。使用方仍需按所用模型计算实际 token 数。</p>
+<table><thead><tr><th>环节</th><th>实现与验证</th></tr></thead><tbody>
+<tr><td>授权边界</td><td>通过 OAUTH_CLIENTS 的 services 和 scopes 限制单个应用。授权、换证、刷新和调用均检查当前配置。超出新范围的旧授权整体受限，恢复配置后可能重新可用。永久停用请撤销授权。已联机验证收紧配置和重放拒绝。</td></tr>
+<tr><td>用户核对</td><td>知识库超过 6 个时提供筛选，显示选择数。已选项被隐藏时暂停确认，防止误授权。应用设置区分待换证、有效及受限状态，加载失败可重试。</td></tr>
+<tr><td>版本一致性</td><td>Open API 的 content 支持 offset、maxChars、version。默认保留全文响应，传入偏移或长度才分段。MCP 共用读取逻辑。按 nextOffset 续读，同一版本读完前如遇冲突，须丢弃旧片段并重新开始。已验证 API 409 version_conflict 和 MCP 工具报错。</td></tr>
+<tr><td>排障记录</td><td>external.read 事件只记录时间、用户、应用、服务、操作、状态及可选目标标识。已从本机日志核对成功、拒绝、不可见及冲突路径。此事件省略正文、搜索词与凭证。滚动日志按容量保留，队列满时可能丢失，未覆盖全部未认证请求和协议错误。写入审计与持久化留存仍待完成。</td></tr>
+</tbody></table>
+<h3>长文切片实测</h3>
+<p>Node v26.10.0 本机测试，将“一二😀xyz”重复 120,000 次得到 72 万个 Unicode 码点，每段 12,000 个码点。下表为各位置 11 次运行的中位耗时，结果逐段比对一致。</p>
+<table><thead><tr><th>起始位置</th><th>原 Array.from</th><th>按码点扫描</th></tr></thead><tbody>
+<tr><td>开头 · 0</td><td>5.442 ms</td><td>0.078 ms</td></tr>
+<tr><td>中段 · 360,000</td><td>3.566 ms</td><td>1.714 ms</td></tr>
+<tr><td>尾段 · 708,000</td><td>4.219 ms</td><td>3.372 ms</td></tr>
+</tbody></table>
+<p>扫描到片段结束即停止，省去整篇字符数组。越靠后需要扫描的前缀越长。测试仅衡量字符串切片。服务端仍要读取和转换正文，数据库、网络和并发负载未计入。</p>
+<h3>性能与工程优化</h3>
+<table><thead><tr><th>位置</th><th>调整与验证</th></tr></thead><tbody>
+<tr><td>编辑器加载</td><td>BlockEditor JS 从 1,074.95 kB 降至约 143 kB，单个文件缩小约 87%。语法库在首个代码块出现时加载，画板组件改为延迟加载。数字衡量构建分块，不能直接推算首屏时间。</td></tr>
+<tr><td>后台请求</td><td>搜索与管理页取消过期请求，工作区避免轮询重叠。并发提交共享正在签发的 CSRF 请求，完成后清除引用。页面隐藏时暂停工作区与管理页定时刷新，窗口重新聚焦时刷新。最近访问时间按分钟更新，减少连续工具调用的数据库写入。</td></tr>
+<tr><td>服务与查询</td><td>首次访问 /mcp 才加载 SDK。外部接口共用文档读取服务。搜索每批 16 篇，每次最多扫描 256 篇，避免稀疏匹配长时间占用查询。即使 items 为空也必须检查 cursor。</td></tr>
+<tr><td>接入与回归</td><td>增加两种可执行客户端示例和独立构建预览测试。<a href="agent-integration.html">打开接入指南</a>，查看本机回调、配置与排错步骤。</td></tr>
+</tbody></table>
+</section>
+<section id="guide"><div class="k">05　/　INTEGRATION</div><h2>接入一个外部应用</h2>
+<h3>1　登记应用并发现端点</h3>
+<p>在服务端环境配置公开客户端，每个 ID 对应一个回调。示例中的两个域名均为占位。签发方与原文链接使用 <code>ALLOWED_ORIGINS</code> 首项。请将回调指向应用实际处理授权码的页面，launch 为可选的应用连接入口。</p>
+<pre>ALLOWED_ORIGINS=https://notes.example.test
+OAUTH_CLIENTS='[{"id":"reader","name":"知识检索助手","redirect":"https://app.example.test/callback","launch":"https://app.example.test/connect"}]'</pre>
+<pre>GET /.well-known/oauth-authorization-server
+GET /.well-known/oauth-protected-resource/api/open/v1
+GET /.well-known/oauth-protected-resource/mcp</pre>
+<h3>2　生成授权请求</h3>
+<p>以下 Node.js 示例在应用端运行。用短期会话保存 state 和 verifier，将用户浏览器引导到生成的地址。回调时先验证 state 与本次会话一致，处理用户拒绝，再用 code 换证。</p>
+<pre>import { randomBytes, createHash } from 'node:crypto';
+const verifier = randomBytes(32).toString('base64url');
+const state = randomBytes(24).toString('base64url');
+const params = new URLSearchParams({
+  response_type: 'code', client_id: 'reader', state,
+  redirect_uri: 'https://app.example.test/callback',
+  scope: 'spaces:read documents:read documents:search',
+  code_challenge_method: 'S256',
+  code_challenge: createHash('sha256').update(verifier).digest('base64url')
+});
+const url = 'https://notes.example.test/oauth/authorize?' + params;</pre>
+<h3>3　换证、读取、刷新和撤销</h3>
+<p>下列 shell 示例使用环境变量表示应用持有的值。POST 使用表单编码。首次换证返回 access_token、refresh_token、expires_in、scope 与 token_type。在应用服务端安全保存，不要将真实凭证写入日志或提交到仓库。</p>
+<pre>BASE=https://notes.example.test
+curl "$BASE/api/oauth/token" -d client_id=reader -d grant_type=authorization_code \
+  --data-urlencode redirect_uri=https://app.example.test/callback \
+  --data-urlencode "code=$CODE" --data-urlencode "code_verifier=$VERIFIER"
+
+curl -G "$BASE/api/open/v1/search" -H "Authorization: Bearer $ACCESS" \
+  --data-urlencode "q=中文" -d spaceId=personal -d limit=10
+curl "$BASE/api/open/v1/documents/$ID/export?format=markdown" \
+  -H "Authorization: Bearer $ACCESS"
+
+curl "$BASE/api/oauth/token" -d client_id=reader -d grant_type=refresh_token \
+  --data-urlencode "refresh_token=$REFRESH"
+
+# 使用最新凭证撤销本次授权
+curl "$BASE/api/oauth/revoke" -d client_id=reader --data-urlencode "token=$NEW_REFRESH"</pre>
+</section>
+<section id="qa"><div class="k">06　/　VERIFICATION</div><h2>本地验收记录</h2>
+<table><thead><tr><th>检查</th><th>结果</th><th>证据与覆盖范围</th></tr></thead><tbody>
+<tr><td>数据库</td><td class="ok">通过</td><td><code>npm run migrate</code> 已建立 oauth_grants 与 oauth_refresh，新增 resource 绑定字段。</td></tr>
+<tr><td>静态检查</td><td class="ok">通过</td><td><code>npm run typecheck</code> 覆盖 server、web、contracts。</td></tr>
+<tr><td>自动化回归</td><td class="ok">119 项通过</td><td><code>npm test</code> 服务端 87 项，前端 32 项。覆盖客户端限制、Unicode 分段、日志字段、并发 CSRF 和取消请求。用 npm run docs:openapi 重新生成规范并由单测核对。包含代码、表格、分栏、空正文及媒体占位。</td></tr>
+<tr><td>Chrome + MySQL</td><td class="ok">通过</td><td><code>node --env-file=.env tests/e2e/oauth.mjs</code> 使用临时双账号、真实浏览器、Vite 和本地数据库。375px 登录回流、拒绝与同意，桌面设置撤销、重新授权跳转和退出后继续访问。客户端回调和发起页由测试拦截模拟。</td></tr>
+<tr><td>授权负面测试</td><td class="ok">通过</td><td>错误回调、错误 verifier、授权码过期与复用、访问令牌过期、刷新轮换与并发重放、账号停用、撤销后失效。</td></tr>
+<tr><td>业务隔离</td><td class="ok">通过</td><td>跨空间、成员移除、单篇父子隔离、他人草稿、导出禁用、中文和代码搜索、侧栏名称、修改时间与分页。</td></tr>
+<tr><td>MCP 客户端</td><td class="ok">通过</td><td><code>npm run test:agent</code> 使用官方 SDK 1.32.3 Client、Chrome 与 MySQL 完成发现、PKCE 登录、刷新、工具和资源枚举、中文搜索、分段读取、越权拒绝、撤销后 401。两种示例均通过本机真实回环回调。</td></tr>
+<tr><td>生产构建</td><td class="ok">通过</td><td><code>npm run build:web</code> 编辑器主块约 143 kB，语法库按需载入，构建已无超 500 kB 分块告警。</td></tr>
+<tr><td>站内回归</td><td class="ok">通过</td><td><code>npm run test:preview</code> 以生产构建产物和独立本地服务验证双端协作、降级与撤权、画板、表格、分栏、剪贴板、导入导出、回收站、重连与保存失败恢复。首次表格测试超时，改为等待旧编辑器卸载与表格命令选中后完整复跑通过。</td></tr>
+<tr><td>交互性能</td><td>本机短测</td><td><code>npm run test:perf:preview</code>，Windows x64，Chrome 159.0.8154.113，Node 24.24.0，1440 × 900。十万字输入到下一帧回调 P95 为 18.6 ms（50 次），5,000 个矩形平移帧间隔 P95 为 15.1 ms（180 次）。验证长文已加载、连续输入已落盘、指定色矩形已绘制及平移前后画布变化。单轮合成输入不代表真机输入法、多人绘制或持续负载表现。</td></tr>
+<tr><td>文档可用性</td><td class="ok">通过</td><td>Chrome 在 375px 与 1280px 检查报告及指南的页面宽度、目录锚点和本地链接。报告权限筛选可用。</td></tr>
+</tbody></table>
+<small>联机脚本首次运行在清理目录时遇到外键限制。已按测试账号 ID 清理，调整为先解除临时父子关系再删除账号，随后完整复跑通过。</small>
+</section>
+<section id="release"><div class="k">07　/　OPERATIONS</div><h2>发布顺序与剩余风险</h2>
+<ol><li>备份 MySQL，确认应用归属、回调、最小权限、授权期限及签发域名。将配置写入部署环境，执行 <code>npm run migrate</code>。</li>
+<li>同时发布服务端、网页和 Caddy 配置。确保 <code>/mcp</code>、<code>/api/*</code> 和 <code>/.well-known/oauth-*</code> 到达后端，<code>/oauth/authorize</code> 由前端路由处理。验证 HTTPS、登录回流和发现文档。</li>
+<li>使用测试知识库和真实客户端完成一次授权、中文搜索、刷新与撤销。检查代理日志不记录凭证或敏感查询。按目标数据量测试延迟和峰值内存。</li>
+<li>紧急停用时清空客户端名单并重启服务，按需要撤销存量授权。只移除配置会拒绝访问，恢复相同配置可能使未过期授权重新有效。回退可恢复旧版前后端和代理，保留新增表。</li></ol>
+<aside><b>本次边界</b>　授权数据依赖 MySQL。当前仅面向预登记公开客户端，未开放动态注册、设备码、跨域浏览器直连或手工 Token。sync:read 仅预留。增量同步和外部写入仍按清单后续实施。搜索按 16 篇分批扫描，目录一次返回，未完成大库压测、生产部署、真机测试与完整协作权限复验。</aside>
+<h3>代码索引</h3><p><a href="../apps/server/src/routes/mcp.ts">MCP Server</a> · <a href="../apps/server/src/store/documentReader.ts">共享文档服务</a> · <a href="../infra/mysql/0017_oauth_resource.sql">资源迁移</a> · <a href="../scripts/agent-reader.mjs">客户端示例</a> · <a href="../tests/e2e/mcp.mjs">SDK 验收</a></p>
+<ul><li><a href="../apps/server/src/routes/oauth.ts">授权与令牌</a> · <a href="../apps/server/src/security/clients.ts">客户端登记</a> · <a href="../infra/mysql/0016_oauth.sql">MySQL 迁移</a></li>
+<li><a href="../apps/server/src/routes/open.ts">资源接口与规范</a> · <a href="../apps/server/src/store/visibility.ts">共享可见性规则</a> · <a href="../apps/server/src/store/projection.ts">正文投影</a></li>
+<li><a href="../apps/web/src/pages/OAuth.tsx">授权与管理界面</a> · <a href="../apps/server/test/open.test.ts">单元测试</a> · <a href="../tests/e2e/oauth.mjs">联机脚本</a> · <a href="../todo.md">验收清单</a></li></ul>
+</section>
+</main><footer>RAG-Document　/　OAuth · Open API v1 · MCP　·　2026-12-26　·　本报告支持离线阅读</footer>
+<script>
+const buttons=document.querySelectorAll('[data-filter]');
+buttons.forEach(button=>button.onclick=()=>{
+  buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+  document.querySelectorAll('#apis tbody tr').forEach(row=>{
+    row.hidden=!!button.dataset.filter && row.cells[1].textContent!==button.dataset.filter;
+  });
+});
+</script></html>

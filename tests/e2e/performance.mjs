@@ -48,7 +48,8 @@ try {
     Buffer.from(Y.encodeStateAsUpdate(doc)),
   ]);
   const p = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-  const origin = 'http://localhost:5173';
+  const origin = process.env.RAGDOC_TEST_PREVIEW === '1' ? 'http://127.0.0.1:5196' : 'http://localhost:5173';
+  console.log('Chrome', browser.version(), 'Node', process.version, process.platform, process.arch);
   await p.goto(origin + '/login');
   await p.fill('[name=email]', user.email);
   await p.fill('[name=password]', password);
@@ -56,6 +57,7 @@ try {
   await p.waitForURL(origin + '/#' + note.id);
   const editor = p.locator('.tiptap');
   await editor.waitFor();
+  await p.waitForFunction((min) => document.querySelector('.tiptap')?.textContent.length >= min, 100000);
   await editor.focus();
   await p.keyboard.press('Home');
   const times = await p.evaluate(async () => {
@@ -78,11 +80,20 @@ try {
   const canvas = p.locator('canvas[aria-label="协作画板"]');
   await canvas.waitFor();
   await p.getByRole('button', { name: '平移', exact: true }).click();
+  // Wait for the seeded #187ae0 rectangles, not just the empty canvas element.
+  await p.waitForFunction(() => {
+    const el = document.querySelector('canvas[aria-label="协作画板"]');
+    const { data } = el.getContext('2d').getImageData(0, 0, Math.min(256, el.width), Math.min(256, el.height));
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] === 24 && data[i + 1] === 122 && data[i + 2] === 224) return true;
+    }
+    return false;
+  });
+  const before = await canvas.screenshot();
   const box = await canvas.boundingBox();
   await p.mouse.move(box.x + 350, box.y + 180);
   await p.mouse.down();
-  const samples = await p.evaluate(async () => {
-    const el = document.querySelector('canvas');
+  const samples = await canvas.evaluate(async (el) => {
     const frames = [];
     let previous;
     for (let i = 0; i < 191; i++) {
@@ -96,6 +107,7 @@ try {
     return frames;
   });
   await p.mouse.up();
+  assert(!before.equals(await canvas.screenshot()), '平移后画布内容未变化');
   console.log('5000 shapes, pan frame interval (180 samples) P95 ms', p95(samples));
 } finally {
   await browser.close();

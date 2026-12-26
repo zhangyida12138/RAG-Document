@@ -8,6 +8,9 @@
 
 ### 使用与配置
 
+- [Agent 接入指南](docs/agent-integration.md) · [浏览器版](docs/agent-integration.html) · [可运行客户端示例](scripts/agent-reader.mjs)
+- [OAuth、只读 Open API 与 MCP 交付报告](docs/oauth-open-api.html)（本地浏览器打开） · [OpenAPI 3.1](docs/openapi.json)
+
 - [微信、飞书和手机号登录配置](docs/identity-login.md)
 - [Markdown 导入导出规则](docs/markdown.md)
 - [Canvas 协作与性能测试](docs/canvas-performance.md)
@@ -39,6 +42,10 @@ npm run local
 | `node --env-file=.env tests/e2e/shared-history.mjs` | 验证多人修改历史、恢复、权限和冲突处理 |
 | `node --env-file=.env tests/e2e/history-performance.mjs` | 用十万字正文测量历史写入、存储占用和回放 |
 | `npm run test:perf` | 在 Chrome 采样十万字输入和五千个画板对象的平移 |
+| `npm run test:perf:preview` | 构建后独立启动预览，采集长文输入与画板平移 P95，检查正文落盘和画布变化 |
+| `npm run test:preview` | 独立运行生产构建的站内回归，与性能预览共用 5196 端口，分开执行 |
+| `npm run test:agent` | 使用本地 MySQL、Chrome 与官方 MCP SDK 验证 OAuth、Open API、MCP 和示例客户端 |
+| `npm run docs:openapi` | 从内存测试服务重新生成 [OpenAPI 规范](docs/openapi.json) |
 | `npm run db:backup` | 生成 backups 目录下的 .sql.gz，包含账号和协作二进制 |
 | `npm run db:verify` | 在独立的临时 MySQL 容器中试恢复最近一次本地备份，结束后移除临时容器 |
 | `npm run db:stop` | 停止数据库，保留数据卷 |

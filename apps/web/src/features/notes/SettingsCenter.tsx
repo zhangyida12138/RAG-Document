@@ -2,6 +2,8 @@ import { useState, type ReactNode } from 'react';
 import { Group, Kbd, SegmentedControl, Slider, Stack, Text, TextInput, useMantineColorScheme } from '@mantine/core';
 import { BookOpen, Database, Keyboard, LockKeyhole, LogOut, MonitorSmartphone, Palette, Search, UserRound, Users } from 'lucide-react';
 import { Profile } from './Profile.tsx';
+import { AuthorizedApps } from '../../pages/OAuth.tsx';
+import { ShieldCheck } from 'lucide-react';
 import { AccountPassword } from './AccountPassword.tsx';
 import { OtherLogin } from '../auth/OtherLogin.tsx';
 import { FontSettings } from './Fonts.tsx';
@@ -10,7 +12,7 @@ import { keyGuide, useWritingPreferences } from './preferences.ts';
 import styles from './WorkspaceTools.module.css';
 
 const sections = [
-  ['个人资料', UserRound], ['账号与安全', LockKeyhole], ['外观', Palette], ['编辑器', BookOpen],
+  ['个人资料', UserRound], ['账号与安全', LockKeyhole], ['已授权应用', ShieldCheck], ['外观', Palette], ['编辑器', BookOpen],
   ['快捷键', Keyboard], ['会话与设备', MonitorSmartphone], ['工作空间', Users], ['数据管理', Database],
 ] as const;
 export type Page = typeof sections[number][0];
@@ -31,6 +33,7 @@ export function SettingsCenter({ page, select, logout, children, spaces, data }:
     <Stack className={styles.detail}>
       <Text fw={650} size="lg">{page}</Text>
       {page === '个人资料' && <Profile/>}
+      {page === '已授权应用' && <AuthorizedApps/>}
       {page === '账号与安全' && <>
         {state.status === 'authenticated' && !state.user.email.endsWith('@phone.invalid') &&
           <Text size="sm">登录邮箱　{state.user.email}</Text>}

@@ -40,7 +40,8 @@ export function GlobalSearch({ doc, defaults, spaces }: {
   }
   useEffect(() => {
     if (!query) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     const timer = setTimeout(async () => {
       try {
         const next = await postJson<Results>('/api/note-search', {
@@ -48,15 +49,15 @@ export function GlobalSearch({ doc, defaults, spaces }: {
           spaceId: filters.space === 'personal' ? null : filters.space || undefined,
           days: filters.days ? Number(filters.days) : undefined,
           favoritesOnly: filters.favoritesOnly,
-        });
-        if (active) setResults(prev => cursor ? { ...next, hits: [...prev.hits, ...next.hits] } : next);
+        }, undefined, signal);
+        if (!signal.aborted) setResults(prev => cursor ? { ...next, hits: [...prev.hits, ...next.hits] } : next);
       } catch {
-        if (active) setFailed(true);
+        if (!signal.aborted) setFailed(true);
       } finally {
-        if (active) setLoading(false);
+        if (!signal.aborted) setLoading(false);
       }
     }, cursor ? 0 : 140);
-    return () => { active = false; clearTimeout(timer); };
+    return () => { controller.abort(); clearTimeout(timer); };
   }, [query, cursor, filters, retry]);
 
   function address(hit: SearchHit) {

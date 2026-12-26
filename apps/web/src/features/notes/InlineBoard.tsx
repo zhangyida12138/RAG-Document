@@ -4,9 +4,11 @@ import { ActionIcon, Modal, useComputedColorScheme } from '@mantine/core';
 import { Maximize2, PenTool } from 'lucide-react';
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
 import type * as Y from 'yjs';
-import Board from './Board.tsx';
+import { lazy, Suspense } from 'react';
+import { Loader } from '@mantine/core';
 import { fitBoard, paint, paintLink, imageCache, type Shape } from './boardModel.ts';
 import { inlineBoard } from './boardNode.ts';
+const Board = lazy(() => import('./Board.tsx'));
 
 export function BoardThumbnail({doc, mapKey, height, readOnly}: {
   doc: Y.Doc; mapKey: string; height: number; readOnly: boolean;
@@ -146,7 +148,7 @@ function Preview({
           body: { display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 },
         }}
       >
-        <Board doc={doc} boardId={id} readOnly={readOnly} />
+        <Suspense fallback={<Loader/>}><Board doc={doc} boardId={id} readOnly={readOnly} /></Suspense>
       </Modal>
     </NodeViewWrapper>
   );

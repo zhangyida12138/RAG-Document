@@ -37,6 +37,8 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
+      '/.well-known/oauth-': SERVER_ORIGIN,
+      '^/mcp(?:\\?|$)': SERVER_ORIGIN,
       '/api': {
         target: SERVER_ORIGIN,
         ws: true,
@@ -51,6 +53,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks(id) {
+          // Large static keyword lists are cached independently from the rest of the lazy grammar registry.
+          if (/highlight\.js\/(?:es|lib)\/languages\/(?:mathematica|maxima|isbl|1c|pgsql|sql|sas|stata|r|matlab|julia)\.js$/.test(id)) return 'scientific-business-languages';
+          if (/highlight\.js\/(?:es|lib)\/languages\/(?:gml|sqf|x86asm|arduino)\.js$/.test(id)) return 'game-system-languages';
           if (/node_modules\/(?:prosemirror-[^/]+|@tiptap\/pm)\//.test(id)) return 'prosemirror';
         },
       },

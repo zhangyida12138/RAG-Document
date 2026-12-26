@@ -31,6 +31,7 @@ services:
       SESSION_SECRET: ${SESSION_SECRET:?missing}
       CSRF_SECRET: ${CSRF_SECRET:?missing}
       ALLOWED_ORIGINS: https://${DOMAIN:?missing}
+      OAUTH_CLIENTS: '${OAUTH_CLIENTS:-[]}'
       AUTH_PUBLIC_ORIGIN: https://${DOMAIN:?missing}
       COOKIE_SECURE: "true"
       TRUST_PROXY: "true"

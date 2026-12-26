@@ -46,9 +46,10 @@ export default function AdminPage() {
   }
   useEffect(() => {
     let alive = true;
+    const controller = new AbortController();
     setBusy(true);
     const timer = setTimeout(() => {
-      requestJson<Results>('/api/admin?' + new URLSearchParams({ tab, q: search, page: String(page) }))
+      requestJson<Results>('/api/admin?' + new URLSearchParams({ tab, q: search, page: String(page) }), {signal:controller.signal})
         .then((v) => {
           if (alive) {
             setData(v);
@@ -65,11 +66,12 @@ export default function AdminPage() {
     }, 180);
     return () => {
       alive = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [tab, search, page, version]);
   useEffect(() => {
-    const refresh = () => reload((v) => v + 1);
+    const refresh = () => { if (!document.hidden) reload((v) => v + 1); };
     const interval = setInterval(refresh, 30000);
     window.addEventListener('focus', refresh);
     return () => {

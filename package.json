@@ -25,6 +25,10 @@
     "local": "npm run db:up && node scripts/local-account.mjs && node scripts/local.mjs",
     "test:mysql": "node --env-file=.env apps/server/test/mysql.integration.ts",
     "test:e2e": "node --env-file=.env tests/e2e/local.mjs",
+    "test:preview": "npm run build:web && node --env-file=.env tests/e2e/preview.mjs",
+    "test:perf:preview": "npm run build:web && node --env-file=.env tests/e2e/preview.mjs --perf",
+    "test:agent": "node --env-file=.env tests/e2e/oauth.mjs",
+    "docs:openapi": "node scripts/openapi.mjs",
     "db:backup": "node scripts/backup.mjs",
     "db:verify": "node scripts/verify-backup.mjs",
     "test:perf": "node --env-file=.env tests/e2e/performance.mjs"
